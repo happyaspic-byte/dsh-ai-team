@@ -89,29 +89,38 @@ test('stale-tree: refusals while the old turn is open never exhaust the budget; 
 	assert.deepEqual(rows.filter((row) => row.ev.endsWith('.fail')).map((row) => [row.ev, row.attempts, row.tries]), [['wake.tree-stale.giveup.fail', 3, 9]]);
 });
 
-test('capacity: a team larger than the host limit queues; each turn/end anywhere frees a slot for the oldest waiter, FIFO, and never gives up', async () => {
+test('capacity: a released slot wakes the oldest waiter in that exact tree, FIFO, with timer fallback', async () => {
 	const { wakes, rows, live, fire, delivered, tick } = harness({ backoffMs: [30, 60] });
-	for (const memberId of ['mem_9', 'mem_10', 'mem_11']) { wakes.defer(queued(memberId)); tick(); }
+	const rootA = { id: 'pmo-a' };
+	const rootB = { id: 'pmo-b' };
+	for (const memberId of ['mem_9', 'mem_10', 'mem_11']) { wakes.defer(queued(memberId, { root: rootA })); tick(); }
 	assert.deepEqual(wakes.pending().map((entry) => entry.memberId), ['mem_9', 'mem_10', 'mem_11']);
 	assert.equal(rows.at(-1).queued, 3, '入队行带当前排队人数');
-	// 任意会话（不是排队者自己的）结束一个回合 → 只叫排队最久的那一位。
+	wakes.defer(queued('mem_other', { projectId: 'prj_2', root: rootB }));
+	assert.equal(rows.at(-1).queued, 1);
 	wakes.observe({ id: 'sess-of-mem_2' }, turnEnd);
+	wakes.capacityReleased({ id: rootA.id });
+	assert.equal(live().filter((timer) => timer.ms === 5).length, 0);
+	wakes.capacityReleased(rootB);
+	await fire(live().find((timer) => timer.ms === 5));
+	assert.deepEqual(delivered.map((entry) => entry.memberId), ['mem_other']);
+	wakes.capacityReleased(rootA);
 	const armed = live().filter((timer) => timer.ms === 5);
 	assert.equal(armed.length, 1);
 	await fire(armed[0]);
-	assert.deepEqual(delivered.map((entry) => [entry.kind, entry.memberId]), [['capacity', 'mem_9']]);
+	assert.deepEqual(delivered.map((entry) => [entry.kind, entry.memberId]), [['capacity', 'mem_other'], ['capacity', 'mem_9']]);
 	// 名额被别人抢走：mem_9 补投又被拒 → 重新入队但保持原位（不掉到队尾）。
-	wakes.defer(queued('mem_9', { retry: true }));
+	wakes.defer(queued('mem_9', { retry: true, root: rootA }));
 	assert.deepEqual(wakes.pending().map((entry) => entry.memberId), ['mem_9', 'mem_10', 'mem_11']);
-	// 两个回合同时结束 → 依次叫最早的两位，同一位不叫两遍。
-	wakes.observe({ id: 'a' }, turnEnd);
-	wakes.observe({ id: 'b' }, turnEnd);
+	// 同一棵树释放两个槽位 → 依次叫最早的两位。
+	wakes.capacityReleased(rootA);
+	wakes.capacityReleased(rootA);
 	const settle = live().filter((timer) => timer.ms === 5);
 	assert.equal(settle.length, 2);
 	for (const timer of settle) await fire(timer);
-	assert.deepEqual(delivered.slice(1).map((entry) => entry.memberId), ['mem_9', 'mem_10']);
+	assert.deepEqual(delivered.slice(2).map((entry) => entry.memberId), ['mem_9', 'mem_10']);
 	// 排多久都等：反复被拒也不放弃，间隔封顶最后一档。
-	for (let i = 0; i < 10; i += 1) assert.equal(wakes.defer(queued('mem_10', { retry: true })), true);
+	for (let i = 0; i < 10; i += 1) assert.equal(wakes.defer(queued('mem_10', { retry: true, root: rootA })), true);
 	assert.equal(rows.filter((row) => row.ev.endsWith('.fail')).length, 0);
 	wakes.delivered('prj_1', 'mem_9', { reason: 'task_assigned' });
 	assert.equal(rows.at(-1).ev, 'wake.capacity.recovered');
@@ -157,15 +166,17 @@ test('index.js defers both kinds instead of recording a failure, redelivers thro
 	const catchAt = index.indexOf('const deferKind = deferredWakeKind(error);');
 	assert.ok(catchAt > 0);
 	const catchBlock = index.slice(catchAt, catchAt + 500);
-	assert.match(catchBlock, /deferredWakes\.defer\(\{ kind: deferKind, sessionId: deferMember\?\.sessionId \?\? null, projectId: projectRuntime\.id, memberId: plan\.memberId, plan, retry \}\)/);
+	assert.match(catchBlock, /deferredWakes\.defer\(\{ kind: deferKind, sessionId: deferMember\?\.sessionId \?\? null, root: parentInfo\.agent, projectId: projectRuntime\.id, memberId: plan\.memberId, plan, retry \}\)/);
 	assert.match(catchBlock, /continue;/, '暂存后跳过失败记录');
 	assert.ok(catchAt < index.indexOf('const causeChain = describeCauseChain(error);'), '判定在失败记录之前');
 	assert.match(index, /await deliverWakePlans\(runtime, \[plan\], \{ retry: true \}\);/, '补投与规划同一份投递实现');
 	assert.match(index, /runState === 'stopped'\) return;\s*await deliverWakePlans\(runtime/, '停止的项目不补投');
 	assert.match(index, /deferredWakes\.delivered\(projectRuntime\.id, plan\.memberId, /);
 	assert.match(index, /try \{ deferredWakes\.observe\(session, event\); \}/);
+	assert.match(index, /ctx\.on\('subagent\/end'/);
+	assert.match(index, /deferredWakes\.capacityReleased\(subagents\?\.rootOf\?\.\(parent\)\);/);
 	assert.match(index, /try \{ deferredWakes\.dispose\(\); \}/);
-	assert.match(index, /if \(isCapacityError\(error\)\) \{\s*(?:noteHostCapacity\(error\);\s*)?diag\.append\(\{ ev: 'member\.activate\.capacity'[^\n]*\n\s*\} else if \(currentStatus !== 'retired'\) \{/, '容量满不 failMember');
+	assert.match(index, /if \(isCapacityError\(error\)\) \{\s*treeCapacity\.record\(capacityRoot, error\);\s*diag\.append\(\{ ev: 'member\.activate\.capacity'[^\n]*\n\s*\} else if \(currentStatus !== 'retired'\) \{/, '容量满只记录当前代理树，不 failMember');
 	assert.equal((index.match(/const deliverWakePlans = /g) ?? []).length, 1);
 	assert.equal((index.match(/subagents\.prompt\(/g) ?? []).length, 0, 'prompt 兜底实测无效（r43 第二轮），不得引入');
 });

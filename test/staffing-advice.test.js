@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOST_SUBAGENT_LIMIT, STAFFING_ADVICE_COOLDOWN, STAFFING_ADVICE_WAIT, planStaffingAdvice, staffingReview } from '../lib/host/pmo.js';
-import { capacityLimit } from '../lib/runtime/wake-failure.js';
+import { capacityLimit, observeTreeCapacity } from '../lib/runtime/wake-failure.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
 
 // 用户 2026-11-20：推进过慢就建议加人（开发或验收），由 Human 决定；超过宿主并发上限的人排队。
@@ -72,6 +72,7 @@ test('a long-waiting card without an eligible QA is surfaced even with a staffed
 	assert.deepEqual(report.pendingAcceptanceWithoutReviewer, { count: 1, oldestMinutes: 45, meanMinutes: 45, taskIds: ['t1'] });
 	assert.equal(report.activeMemberTurns, 1);
 	assert.equal(report.capacitySource, 'default');
+	assert.equal(report.capacityScope, 'agent-tree');
 	const spare = agent('qa2', '验收', '4', { status: 'failed' });
 	const withSpare = team([...devs, qa, spare], [pending]);
 	assert.deepEqual(advise(withSpare)[0]?.memberIds, ['qa2']);
@@ -103,7 +104,7 @@ test('over the host limit the advice says the extra members queue; one per kind 
 	const many = Array.from({ length: 7 }, (_, i) => agent(`d${i}`, '编程', String(i)));
 	const tasks = [...many.map((m, i) => card(`t${i}`, 'in_progress', NOW, { assigneeId: m.id })), card('t9', 'pending', NOW - 50 * MIN)];
 	const [advice] = advise(team(many, tasks));
-	assert.match(advice.title, /团队现有 8 名 AI 成员，宿主同时在跑上限 8，加人后超出的部分会排队，提速有限/);
+	assert.match(advice.title, /团队现有 8 名 AI 成员，按这棵代理树的 8 个并发位估算，同时跑满时会排队/);
 	assert.doesNotMatch(advise(team(many, tasks), { capacity: 12 })[0].title, /排队/);
 	assert.equal(HOST_SUBAGENT_LIMIT, 8);
 	const item = (state, createdAt) => ({ i1: { id: 'i1', memberId: 'human', type: 'decision_required', state, createdAt, ref: { kind: 'staffing_advice', role: 'developer' } } });
@@ -164,6 +165,21 @@ test('capacity limit is read from the host refusal message', () => {
 	assert.equal(capacityLimit({ code: 'ACTIVATION_LIMIT_REACHED', message: 'limit' }), null);
 });
 
+test('each live project root retains only its own observed activation limit', () => {
+	const observations = observeTreeCapacity();
+	const rootA = { session: { id: 'pmo-one' } };
+	const rootB = { session: { id: 'pmo-two' } };
+	const rebuiltRoot = { session: rootA.session };
+	const reached = (limit) => ({ code: 'ACTIVATION_LIMIT_REACHED', message: `active child limit: ${limit}` });
+	observations.record(rootA, reached(2));
+	assert.equal(observations.get(rootB), null);
+	observations.record(rootB, reached(6));
+	observations.record(rootA, { code: 'UNAUTHORIZED', message: 'another subagent tree' });
+	assert.equal(observations.get(rootA), 2);
+	assert.equal(observations.get(rootB), 6);
+	assert.equal(observations.get(rebuiltRoot), null);
+});
+
 test('the advice lands in the Human inbox without questions, so it is never auto-answered', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'aiteam-advice-'));
 	try {
@@ -192,5 +208,6 @@ test('index.js records advice each PMO tick and learns the host limit from capac
 	assert.match(index, /staffingAdviceMinutes: z\.number\(\)\.step\(1\)\.min\(1\)\.max\(1440\)\.default\(30\)/);
 	assert.match(index, /staffingReviewMinutes: z\.number\(\)\.step\(1\)\.min\(0\)\.max\(1440\)\.default\(0\)/);
 	assert.match(index, /await projectRuntime\.service\.recordStaffingAdvice\(projectRuntime\.id, advice\)/);
-	assert.equal((index.match(/noteHostCapacity\(error\);/g) ?? []).length, 2, '激活与投递两处');
+	assert.equal((index.match(/treeCapacity\.record\([\w.]+, error\);/g) ?? []).length, 2, '激活与投递两处');
+	assert.match(index, /treeCapacity\.get\(hosts\.get\(projectRuntime\.id\)\?\.agent\)/);
 });
