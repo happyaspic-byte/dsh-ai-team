@@ -1007,7 +1007,7 @@ export function apply(ctx, config = {}) {
 		const pmoLastStaffing = new Map();
 		const pmoStaffingReviewWindows = new Map();
 		// DSH 的 ActivationPool 按根 Agent 分配，已观察的上限随当前项目树而变。
-		const treeCapacity = observeTreeCapacity();
+		const treeCapacity = observeTreeCapacity({ diag });
 		const pmoLastEscalate = new Map();
 		const pmoLastReview = new Map();
 		let pmoTimer = null;
@@ -1510,10 +1510,10 @@ export function apply(ctx, config = {}) {
 			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
 			const suppressed = [];
 			const inTurn = (id) => turnsInFlight.has(id);
-			const observedHostCapacity = treeCapacity.get(hosts.get(projectRuntime.id)?.agent);
-			const capacity = observedHostCapacity ?? HOST_SUBAGENT_LIMIT;
+			const hostCapacity = treeCapacity.read(hosts.get(projectRuntime.id)?.agent, serviceOf(ctx, 'subagents'));
+			const capacity = hostCapacity.capacity ?? HOST_SUBAGENT_LIMIT;
 			const adviceList = planStaffingAdvice(staffingState, {
-				now, inTurn, capacity,
+				now, inTurn, capacity, remainingSlots: hostCapacity.remainingSlots,
 				humanId: projectRuntime.service.humanId(), wait: (config.staffingAdviceMinutes ?? 30) * 60_000,
 				onSuppressed: reviewDue ? (entry) => suppressed.push(entry) : undefined,
 			});
@@ -1521,7 +1521,7 @@ export function apply(ctx, config = {}) {
 				pmoStaffingReviewWindows.set(projectRuntime.id, reviewWindow);
 				try {
 					const review = staffingReview(staffingState, projectRuntime.ledger.events, {
-						now, intervalMs: reviewInterval, capacity, capacitySource: observedHostCapacity === null ? 'default' : 'host',
+						...hostCapacity, now, intervalMs: reviewInterval, capacity,
 						inTurn, advice: adviceList, suppressed,
 					});
 					diag.append({ ev: 'pmo.staffing.review', projectId: projectRuntime.id, window: reviewWindow, ...review });
@@ -2636,17 +2636,19 @@ export function apply(ctx, config = {}) {
 		const dispose = webServer.register({
 			kind: 'prefix',
 			path: '/ai-team',
-			handler: async (req, res) => {
+			auth: 'required',
+			handler: async (req, res, peer) => {
 				try {
-					// 0.2.2 使用 requestRejection；0.2.3 的 admit 同时验证来源与会话。
-					// isTrustedRequest 只检查来源，不能作为认证栅栏。
-					const connection = serviceOf(ctx, 'connection');
+					// 0.2.3 的 WebServer 从宿主认证作用域传入 Peer；0.2.2 由 Connection 检查。
 					let rejection = 503;
-					if (typeof connection?.requestRejection === 'function') {
-						rejection = connection.requestRejection(req);
-					} else if (typeof connection?.admit === 'function') {
-						const admission = await connection.admit(req);
-						rejection = admission?.rejection ?? (admission?.peer ? undefined : 503);
+					if (peer) {
+						const aborted = peer.signal?.aborted;
+						if (typeof aborted === 'boolean') rejection = aborted ? 401 : undefined;
+					} else {
+						const connection = serviceOf(ctx, 'connection');
+						if (typeof connection?.requestRejection === 'function') {
+							rejection = connection.requestRejection(req);
+						}
 					}
 					if (rejection !== undefined) {
 						const status = rejection === 401 || rejection === 403 ? rejection : 503;

@@ -35,7 +35,7 @@ function makeCtx({ connection = { requestRejection: () => undefined }, commands 
 }
 
 /** 直接驱动路由处理器（不起 socket）。 */
-async function call(route, method, url, body) {
+async function call(route, method, url, body, peer) {
 	let status = 0;
 	let text = '';
 	let done;
@@ -57,7 +57,7 @@ async function call(route, method, url, body) {
 		on() { return this; },
 		async *[Symbol.asyncIterator]() { yield* chunks; },
 	};
-	await route.handler(req, res);
+	await route.handler(req, res, peer);
 	await finished;
 	return { status, body: JSON.parse(text) };
 }
@@ -277,39 +277,38 @@ test('every route passes the connection trust fence; a rejected request changes 
 	});
 });
 
-test('DSH 0.2.3 admission requires a Peer and preserves authentication and trust rejections (#122)', async () => {
+test('DSH 0.2.3 Web admission uses the host Peer and rejects absent or revoked Peers (#122)', async () => {
 	await withHome(async () => {
-		const admitted = makeCtx({ connection: { admit: () => ({ peer: {} }) } });
+		const admitted = makeCtx({ connection: { admit() { assert.fail('WebServer already authenticates'); } } });
 		apply(admitted.ctx);
-		const before = await call(admitted.routes[0], 'GET', '/ai-team/api/health');
+		const route = admitted.routes[0];
+		assert.equal(route.auth, 'required');
+		const lifetime = new AbortController();
+		const peer = { signal: lifetime.signal };
+		const before = await call(route, 'GET', '/ai-team/api/health', undefined, peer);
 		assert.equal(before.status, 200, JSON.stringify(before.body));
 		const { projectId, ledger } = before.body;
-		await admitted.dispose();
 
+		lifetime.abort();
 		const cases = [
-			[{ admit: () => ({ rejection: 401 }) }, 401, 'E_UNAUTHENTICATED'],
-			[{ admit: () => ({ rejection: 403 }) }, 403, 'E_FORBIDDEN'],
-			[{ admit: () => ({ rejection: 503 }) }, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
-			[{ admit: () => ({}) }, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
-			[{ isTrustedRequest: () => true }, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
+			[peer, 401, 'E_UNAUTHENTICATED'],
+			[undefined, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
+			[{}, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
 		];
-		for (const [connection, status, code] of cases) {
-			const fenced = makeCtx({ connection });
-			apply(fenced.ctx);
-			const read = await call(fenced.routes[0], 'GET', '/ai-team/api/bootstrap');
+		for (const [peer, status, code] of cases) {
+			const read = await call(route, 'GET', '/ai-team/api/bootstrap', undefined, peer);
 			assert.equal(read.status, status);
 			assert.equal(read.body.error.code, code);
-			const write = await call(fenced.routes[0], 'POST', `/ai-team/api/projects/${projectId}/commands`, {
+			const write = await call(route, 'POST', `/ai-team/api/projects/${projectId}/commands`, {
 				type: 'stream.post', payload: { projectId, body: 'should not reach the ledger' },
-			});
+			}, peer);
 			assert.equal(write.status, status);
 			assert.equal(write.body.error.code, code);
-			await fenced.dispose();
 		}
-		const after = makeCtx();
-		apply(after.ctx);
-		assert.equal((await call(after.routes[0], 'GET', '/ai-team/api/health')).body.ledger.events, ledger.events);
-		await after.dispose();
+		const activePeer = { signal: new AbortController().signal };
+		const after = await call(route, 'GET', '/ai-team/api/health', undefined, activePeer);
+		assert.equal(after.body.ledger.events, ledger.events);
+		await admitted.dispose();
 	});
 });
 

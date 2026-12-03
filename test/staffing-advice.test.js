@@ -73,6 +73,8 @@ test('a long-waiting card without an eligible QA is surfaced even with a staffed
 	assert.equal(report.activeMemberTurns, 1);
 	assert.equal(report.capacitySource, 'default');
 	assert.equal(report.capacityScope, 'agent-tree');
+	assert.equal(report.occupiedSlots, null);
+	assert.equal(report.remainingSlots, null);
 	const spare = agent('qa2', '验收', '4', { status: 'failed' });
 	const withSpare = team([...devs, qa, spare], [pending]);
 	assert.deepEqual(advise(withSpare)[0]?.memberIds, ['qa2']);
@@ -106,6 +108,7 @@ test('over the host limit the advice says the extra members queue; one per kind 
 	const [advice] = advise(team(many, tasks));
 	assert.match(advice.title, /团队现有 8 名 AI 成员，按这棵代理树的 8 个并发位估算，同时跑满时会排队/);
 	assert.doesNotMatch(advise(team(many, tasks), { capacity: 12 })[0].title, /排队/);
+	assert.match(advise(team(many, tasks), { capacity: 12, remainingSlots: 0 })[0].title, /采样时这棵代理树剩余 0 个并发位/);
 	assert.equal(HOST_SUBAGENT_LIMIT, 8);
 	const item = (state, createdAt) => ({ i1: { id: 'i1', memberId: 'human', type: 'decision_required', state, createdAt, ref: { kind: 'staffing_advice', role: 'developer' } } });
 	assert.deepEqual(advise(team(many, tasks, item('unread', NOW - 10 * 60 * MIN))), [], '上一条还没处理');
@@ -163,6 +166,7 @@ test('capacity limit is read from the host refusal message', () => {
 	assert.equal(capacityLimit({ code: 'E_ACTIVATION', message: 'subagent limit reached (active child limit: 12); wait' }), 12);
 	assert.equal(capacityLimit({ code: 'UNAUTHORIZED', message: 'active child limit: 3' }), null);
 	assert.equal(capacityLimit({ code: 'ACTIVATION_LIMIT_REACHED', message: 'limit' }), null);
+	assert.equal(capacityLimit({ code: 'ACTIVATION_LIMIT_REACHED', message: 'active child limit: 0' }), null);
 });
 
 test('each live project root retains only its own observed activation limit', () => {
@@ -172,12 +176,39 @@ test('each live project root retains only its own observed activation limit', ()
 	const rebuiltRoot = { session: rootA.session };
 	const reached = (limit) => ({ code: 'ACTIVATION_LIMIT_REACHED', message: `active child limit: ${limit}` });
 	observations.record(rootA, reached(2));
-	assert.equal(observations.get(rootB), null);
+	assert.deepEqual(observations.read(rootB), { capacity: null, capacitySource: 'default', occupiedSlots: null, remainingSlots: null });
 	observations.record(rootB, reached(6));
 	observations.record(rootA, { code: 'UNAUTHORIZED', message: 'another subagent tree' });
-	assert.equal(observations.get(rootA), 2);
-	assert.equal(observations.get(rootB), 6);
-	assert.equal(observations.get(rebuiltRoot), null);
+	assert.deepEqual(observations.read(rootA), { capacity: 2, capacitySource: 'host', occupiedSlots: null, remainingSlots: null });
+	assert.equal(observations.read(rootB).capacity, 6);
+	assert.equal(observations.read(rebuiltRoot).capacity, null);
+});
+
+test('live occupied and available slots follow the exact tree and fall back when a snapshot is unavailable', () => {
+	const failures = [];
+	const observations = observeTreeCapacity({ diag: { append: (row) => failures.push(row) } });
+	const rootA = { id: 'root-a' };
+	const rootB = { id: 'root-b' };
+	const replaced = { id: rootA.id };
+	observations.record(rootA, { code: 'ACTIVATION_LIMIT_REACHED', message: 'active child limit: 8' });
+	const host = { capacityOf(root) {
+		assert.equal(this, host);
+		if (root === rootA) return { running: 2, limit: 1 };
+		if (root === rootB) return { running: 0, limit: 6 };
+		throw Object.assign(new Error('requires exact live caller'), { code: 'UNAUTHORIZED' });
+	} };
+	assert.deepEqual(observations.read(rootA, host), { capacity: 1, capacitySource: 'host-live', occupiedSlots: 2, remainingSlots: 0 });
+	assert.deepEqual(observations.read(rootB, host), { capacity: 6, capacitySource: 'host-live', occupiedSlots: 0, remainingSlots: 6 });
+	assert.equal(observations.read(replaced, host).remainingSlots, null);
+	assert.deepEqual(observations.read(rootA, { capacityOf: () => ({ running: -1, limit: 8 }) }),
+		{ capacity: 8, capacitySource: 'host', occupiedSlots: null, remainingSlots: null });
+	assert.deepEqual(failures.map(({ ev, rootId, code }) => [ev, rootId, code]), [
+		['pmo.staffing.capacity.fail', 'root-a', 'UNAUTHORIZED'], ['pmo.staffing.capacity.fail', 'root-a', null],
+	]);
+	const review = staffingReview(team([agent('dev', '开发', '1', { sessionId: 'dev-session' })], []), [], {
+		now: NOW, intervalMs: 180 * MIN, ...observations.read(rootA, host), inTurn: (id) => id === 'dev-session',
+	});
+	assert.deepEqual([review.occupiedSlots, review.remainingSlots, review.activeMemberTurns, review.capacitySource], [2, 0, 1, 'host-live']);
 });
 
 test('the advice lands in the Human inbox without questions, so it is never auto-answered', async () => {
@@ -209,5 +240,5 @@ test('index.js records advice each PMO tick and learns the host limit from capac
 	assert.match(index, /staffingReviewMinutes: z\.number\(\)\.step\(1\)\.min\(0\)\.max\(1440\)\.default\(0\)/);
 	assert.match(index, /await projectRuntime\.service\.recordStaffingAdvice\(projectRuntime\.id, advice\)/);
 	assert.equal((index.match(/treeCapacity\.record\([\w.]+, error\);/g) ?? []).length, 2, '激活与投递两处');
-	assert.match(index, /treeCapacity\.get\(hosts\.get\(projectRuntime\.id\)\?\.agent\)/);
+	assert.match(index, /treeCapacity\.read\(hosts\.get\(projectRuntime\.id\)\?\.agent, serviceOf\(ctx, 'subagents'\)\)/);
 });
