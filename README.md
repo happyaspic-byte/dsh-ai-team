@@ -37,7 +37,8 @@
 
 ## 最近更新
 
-- **主分支待发布**。看板按当前状态显示受阻，历史依赖仍可查。离队与认领按同一顺序处理，待交接的原卡能交给继任者。普通项目可以开启只读编制巡检。感谢 [@idontlikefruit](https://github.com/idontlikefruit)，[#115](https://github.com/suifei/dsh-ai-team/issues/115)。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)。
+- **看板受阻、离队交接和只读巡检**（0.4.153）。看板按当前状态显示受阻，历史依赖仍可查。离队与认领按同一顺序处理，待交接的原卡能交给继任者。普通项目可以开启只读编制巡检。感谢 [@idontlikefruit](https://github.com/idontlikefruit)，[#115](https://github.com/suifei/dsh-ai-team/issues/115)。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)。
+- **派发预检和 DSH 0.2.3 兼容**（0.4.153）。PMO 在唤醒前核对依赖、在手任务和写入范围。工作台兼容新版宿主的会话鉴权。感谢 [@buger-gif](https://github.com/buger-gif)，[#120](https://github.com/suifei/dsh-ai-team/issues/120)。感谢 [@Estelle00](https://github.com/Estelle00)，[#122](https://github.com/suifei/dsh-ai-team/issues/122)。
 - **PMO 重启后续跑**（0.4.152）。恢复原会话时即提供模型路由，避免首轮因缺少模型而失败。保留原 PMO 会话、成员关系和任务。感谢 [@phm101299-ui](https://github.com/phm101299-ui)，[#112](https://github.com/suifei/dsh-ai-team/issues/112)。
 - **文渊阁直接导入技能包**（0.4.151）。「导入技能」可选 Markdown、技能文件夹、ZIP 和 `.skill`。只需安装文渊阁，即可安装完整包并在 DSH 确认可加载后加入技能列表。感谢 [@godfay-g](https://github.com/godfay-g)，[#109](https://github.com/suifei/dsh-ai-team/issues/109)。
 - **给成员装技能包**（0.4.150）。成员资料和新建人才增加已安装技能选择和完整技能包导入。感谢 [@godfay-g](https://github.com/godfay-g)，[#109](https://github.com/suifei/dsh-ai-team/issues/109)。
@@ -136,7 +137,7 @@ const svg = HashAvatar.svg('墨渊', { gender: 'male', age: 'middle', race: 'asi
 
 项目「总览」从账本统计近七天验收、一次通过率和认领至验收的中位耗时。交付流程可跳转到对应看板状态，AI 协作卡可查看成员资料，验收证据可打开原始任务卡。
 
-### 只读编制巡检（主分支试跑）
+### 只读编制巡检试跑
 
 在当前 DSH profile 的 `ai-team` 配置中设 `staffingReviewMinutes: 180` 和 `diagLevel: full` 后，启用 PMO 自动的运行中普通项目会随现有巡检周期采样，每个时间窗口记录一次。`staffingReviewMinutes: 0`（默认）关闭采样。诊断日志中的 `pmo.staffing.review` 包含岗位已分配队列、可认领与待验收队列、最长及平均等待，以及采样窗口内每位成员的提交、验收和退回。返工率按退回的本窗口提交除以本窗口提交数计算，零样本为空。
 
@@ -385,7 +386,8 @@ round-19  DeepSeek + Zhipu 双 provider
 | 贡献者 | 贡献 | 带来的进展 |
 |---|---|---|
 | [@idontlikefruit](https://github.com/idontlikefruit) | 受阻状态的三组复现输入 [#115](https://github.com/suifei/dsh-ai-team/issues/115) | 统一看板徽标、读屏和分组统计的受阻判定，保留历史依赖 |
-| [@buger-gif](https://github.com/buger-gif) | 编制巡检提案和离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117) | 让认领与离队按同一顺序处理，并开放只读巡检的岗位队列和返工取证 |
+| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120) | 统一认领与离队的执行顺序，开放只读巡检取证，并在唤醒前检查认领条件 |
+| [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化 |
 | [@phm101299-ui](https://github.com/phm101299-ui) | PMO 冷恢复的复现、根因和桌面验证 [#112](https://github.com/suifei/dsh-ai-team/issues/112) | 让原 PMO 在宿主重启后带着模型路由继续工作，保留成员关系和任务 |
 | [@godfay-g](https://github.com/godfay-g) | 技能目录和 ZIP 的导入建议 [#109](https://github.com/suifei/dsh-ai-team/issues/109) | 成员与自定义人才可在文渊阁选择已安装的技能或导入完整技能包。0.4.151 统一新建人才的导入入口，并由文渊阁直接安装整包 |
 | [@qq958691165](https://github.com/qq958691165) | 归档项目的成员反馈、团队管理建议 [#103](https://github.com/suifei/dsh-ai-team/issues/103) | 人员池排除归档项目，侧栏集中管理项目成员与团队预设 |
