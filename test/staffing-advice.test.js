@@ -55,6 +55,31 @@ test('acceptance queue: suggest one QA when there is none, or each QA has 2+ car
 	assert.deepEqual(advise(team([...devs, agent('qa1', '验收', '3'), agent('qa2', '验收', '4')], twoWaiting)), [], '两位验收人各一张：不算慢');
 });
 
+test('a long-waiting card without an eligible QA is surfaced even with a staffed review role (#116)', () => {
+	const pending = card('t1', 'pending_acceptance', NOW - 45 * MIN, {
+		assigneeId: 'dev1', qaRequired: true, claimHistory: ['qa1'],
+	});
+	const qa = agent('qa1', '验收', '3', { sessionId: 'review-session' });
+	const state = team([...devs, qa], [pending]);
+	const [advice] = advise(state);
+	assert.equal(advice?.action, 'add');
+	assert.deepEqual(advice.taskIds, ['t1']);
+	assert.match(advice.title, /没有符合任务规则的验收人/);
+	const report = staffingReview(state, [], {
+		now: NOW, intervalMs: 180 * MIN, capacity: 8, capacitySource: 'default',
+		inTurn: (sessionId) => sessionId === 'review-session',
+	});
+	assert.deepEqual(report.pendingAcceptanceWithoutReviewer, { count: 1, oldestMinutes: 45, meanMinutes: 45, taskIds: ['t1'] });
+	assert.equal(report.activeMemberTurns, 1);
+	assert.equal(report.capacitySource, 'default');
+	const spare = agent('qa2', '验收', '4', { status: 'failed' });
+	const withSpare = team([...devs, qa, spare], [pending]);
+	assert.deepEqual(advise(withSpare)[0]?.memberIds, ['qa2']);
+	const assignedBefore = { ...pending, claimHistory: ['qa1', 'qa2'] };
+	assert.equal(advise(team([...devs, qa, spare], [assignedBefore]))[0]?.action, 'add');
+	assert.deepEqual(advise(team([...devs, qa, { ...spare, status: 'idle' }], [pending])), []);
+});
+
 // 实机 il2c 2026-11-20：验收人白砚 06:53 模型报错停摆（member/llm-failed），两张卡待验收 555 分钟，
 // 旧版把停摆的人当成不存在，提示「团队没有验收人，建议加 1 名」——人还在，恢复即可。
 test('a stalled QA or developer is recovered, not replaced: the advice names them and skips the queue note', () => {

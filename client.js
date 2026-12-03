@@ -299,6 +299,13 @@ window.__ModuleLoader__.load({
 			workspacePathPlaceholder: '例如 D:/work/my-project',
 			workspacePickUnavailable: '当前宿主的目录选择器不能用于此表单。请在「工作目录」中粘贴或输入完整路径。',
 			workspacePickFailed: '未能打开目录选择器。请重试，或在「工作目录」中粘贴或输入完整路径。',
+			workspaceBrowseTitle: '浏览工作目录',
+			workspaceBrowseHome: '主目录',
+			workspaceBrowseParent: '上一级',
+			workspaceBrowseChoose: '使用当前目录',
+			workspaceBrowseEmpty: '此目录没有子目录。',
+			workspaceBrowseTruncated: '仅显示宿主返回的部分目录。',
+			workspaceBrowseError: '未能读取目录。{message}',
 			workspaceSave: '保存目录',
 			projectCreate: '创建项目',
 			projectCreated: '已创建项目 {name}。',
@@ -809,6 +816,13 @@ window.__ModuleLoader__.load({
 			workspacePathPlaceholder: 'e.g. D:/work/my-project',
 			workspacePickUnavailable: 'The host’s directory picker is unavailable for this form. Paste or enter the full path in the Workspace field.',
 			workspacePickFailed: 'Could not open the directory picker. Retry, or paste or enter the full path in the Workspace field.',
+			workspaceBrowseTitle: 'Browse workspace directories',
+			workspaceBrowseHome: 'Home',
+			workspaceBrowseParent: 'Parent directory',
+			workspaceBrowseChoose: 'Use this directory',
+			workspaceBrowseEmpty: 'This directory has no subdirectories.',
+			workspaceBrowseTruncated: 'Only some directories were returned by the host.',
+			workspaceBrowseError: 'Could not read the directory. {message}',
 			workspaceSave: 'Save directory',
 			projectCreate: 'Create project',
 			projectCreated: 'Created project {name}.',
@@ -1575,6 +1589,11 @@ window.__ModuleLoader__.load({
 			.at-modal.at-modal-wide { width: 90%; height: 90%; max-height: 90%; }
 			.at-modal.at-blueprint-dialog { width: min(720px, 90cqi); max-width: 90%; height: auto; }
 			.at-modal.at-blueprint-setup { width: min(820px, 90cqi); height: auto; }
+			.at-modal.at-directory-picker { width: min(460px, 90cqi); overflow-x: hidden; }
+			.at-directory-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+			.at-directory-path { overflow-wrap: anywhere; }
+			.at-directory-list { display: grid; gap: 4px; max-height: 42vh; overflow: auto; overscroll-behavior: contain; }
+			.at-directory-list .at-btn { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
 			.at-blueprint-fields { display: grid; gap: 10px; min-width: 0; }
 			.at-blueprint-fields fieldset { min-inline-size: 0; margin: 0; padding: 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-sm); }
 			.at-blueprint-fields p { margin: 0; overflow-wrap: anywhere; }
@@ -2099,6 +2118,58 @@ window.__ModuleLoader__.load({
 				};
 			}, []);
 			return h('div', { className: 'at-modalback', ref: backRef }, children);
+		}
+
+		function WorkspaceDirectoryBrowser({ t, service, initialPath, onPick, onClose }) {
+			const [request, setRequest] = React.useState({ path: initialPath });
+			const [listing, setListing] = React.useState(null);
+			const [error, setError] = React.useState('');
+			const [loading, setLoading] = React.useState(true);
+			const closeButton = React.useRef(null);
+			React.useEffect(() => {
+				const previous = document.activeElement;
+				closeButton.current?.focus({ preventScroll: true });
+				return () => previous?.focus?.({ preventScroll: true });
+			}, []);
+			React.useEffect(() => {
+				const controller = new AbortController();
+				const { signal } = controller;
+				const load = async () => {
+					try {
+						const result = await service.listDirectory(request.path, signal);
+						if (!signal.aborted) setListing(result);
+					} catch (cause) {
+						if (!signal.aborted) setError(cause?.message ?? String(cause));
+					} finally {
+						if (!signal.aborted) setLoading(false);
+					}
+				};
+				void load();
+				return () => controller.abort();
+			}, [request, service]);
+			const browse = (path) => {
+				setLoading(true);
+				setError('');
+				setRequest({ path });
+			};
+			const parentPath = listing?.crumbs?.at(-2)?.path;
+			return h(ModalBack, { onClose },
+				h('div', { className: 'at-modal at-directory-picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('workspaceBrowseTitle') },
+					h('h2', { className: 'at-modaltitle' }, t('workspaceBrowseTitle')),
+					h('div', { className: 'at-modalactions' },
+						h('button', { ref: closeButton, className: 'at-btn', type: 'button', onClick: onClose }, t('cancel')),
+						h('button', { className: 'at-btn at-btn-primary', type: 'button', disabled: loading || !listing?.path || Boolean(error), onClick: () => onPick(listing.path) }, t('workspaceBrowseChoose'))),
+					h('div', { className: 'at-directory-nav' },
+						h('button', { className: 'at-btn', type: 'button', disabled: loading, onClick: () => browse(undefined) }, t('workspaceBrowseHome')),
+						h('button', { className: 'at-btn', type: 'button', disabled: loading || !parentPath, onClick: () => browse(parentPath) }, t('workspaceBrowseParent'))),
+					listing?.path ? h('div', { className: 'at-modalmeta at-directory-path' }, listing.path) : null,
+					loading ? h('div', { className: 'at-modalmeta', role: 'status' }, t('loading')) : null,
+					error ? h('div', { className: 'at-modalerror at-directory-path', role: 'alert' }, tf(t, 'workspaceBrowseError', { message: error })) : null,
+					h('div', { className: 'at-directory-list', 'aria-busy': loading },
+						(listing?.entries ?? []).map(({ name, path }) =>
+							h('button', { className: 'at-btn', key: path, title: name, type: 'button', disabled: loading, onClick: () => browse(path) }, name))),
+					!loading && !error && listing?.entries?.length === 0 ? h('p', { className: 'at-modalmeta' }, t('workspaceBrowseEmpty')) : null,
+					listing?.truncated ? h('p', { className: 'at-modalmeta' }, t('workspaceBrowseTruncated')) : null));
 		}
 
 		const emptyBlueprintOpportunity = () => ({ kind: '', work: '', minutes: '', perWeek: '' });
@@ -4295,6 +4366,12 @@ window.__ModuleLoader__.load({
 			const [workspaceDraft, setWorkspaceDraft] = React.useState('');
 			const [workspaceError, setWorkspaceError] = React.useState('');
 			const [workspaceBusy, setWorkspaceBusy] = React.useState(false);
+			const [workspacePicker, setWorkspacePicker] = React.useState(null);
+			const workspacePickRequest = React.useRef(0);
+			React.useEffect(() => {
+				setWorkspacePicker((picker) => (picker && (picker.form === 'new' ? !newOpen : !workspaceOpen) ? null : picker));
+				return () => { workspacePickRequest.current += 1; };
+			}, [newOpen, workspaceOpen]);
 			const [memberViewId, setMemberViewId] = React.useState(null);
 			// 人员池（全局层）：进入该 scope 时拉取一次聚合视图。
 			const [peopleData, setPeopleData] = React.useState(null);
@@ -4996,31 +5073,41 @@ window.__ModuleLoader__.load({
 			}
 			async function pickWorkspacePath() {
 				const service = ctx?.get?.('uiWorkspace') ?? ctx?.uiWorkspace;
-				if (service === undefined || service === null || typeof service.pickDirectory !== 'function') {
-					return { error: 'unavailable', path: null };
+				if (typeof service?.pickDirectory === 'function') {
+					try {
+						return { path: await service.pickDirectory() };
+					} catch (error) {
+						// Harness rc.5 retains only the message from the native pick RPC failure.
+						const unavailable = (error?.code ?? error?.rpcError?.code) === 'directory-picker/unavailable'
+							|| error?.message === 'directory picker failed: directoryPicker.pick needs the native capability; the composed picker serves "browse"';
+						if (!unavailable) {
+							console.warn('[ai-team] directory picker failed', error);
+							return { error: 'failed' };
+						}
+					}
 				}
-				try {
-					return { path: await service.pickDirectory(), error: null };
-				} catch (error) {
-					// Harness rc.5 wraps the RPC error in a plain Error and retains only its message.
-					const unavailable = error?.code === 'directory-picker/unavailable'
-						|| error?.message === 'directory picker failed: directoryPicker.pick needs the native capability; the composed picker serves "browse"';
-					return { error: unavailable ? 'unavailable' : 'failed', path: null };
-				}
+				return typeof service?.listDirectory === 'function' ? { browse: service } : { error: 'unavailable' };
 			}
-			async function applyWorkspacePick(setPath, setError) {
+			async function applyWorkspacePick(form, draft, setPath, setError) {
+				const request = ++workspacePickRequest.current;
 				const picked = await pickWorkspacePath();
+				if (workspacePickRequest.current !== request) return;
 				const unavailable = t('workspacePickUnavailable');
 				const failed = t('workspacePickFailed');
-				if (picked.path) {
-					setPath(picked.path);
+				const onPick = (path) => {
+					setPath(path);
 					setError((previous) => previous === unavailable || previous === failed ? '' : previous);
+				};
+				if (picked.browse) {
+					setWorkspacePicker({ form, service: picked.browse, initialPath: draft.trim() || undefined, onPick });
+				} else if (picked.path) {
+					onPick(picked.path);
 				} else if (picked.error) {
 					setError(picked.error === 'unavailable' ? unavailable : failed);
 				}
 			}
 			async function pickNewWorkspace() {
-				await applyWorkspacePick(setNWorkspace, setNError);
+				await applyWorkspacePick('new', nWorkspace, setNWorkspace, setNError);
 			}
 			function openWorkspaceEditor() {
 				setWorkspaceDraft(project?.workspacePath ?? '');
@@ -5028,7 +5115,7 @@ window.__ModuleLoader__.load({
 				setWorkspaceOpen(true);
 			}
 			async function pickProjectWorkspace() {
-				await applyWorkspacePick(setWorkspaceDraft, setWorkspaceError);
+				await applyWorkspacePick('edit', workspaceDraft, setWorkspaceDraft, setWorkspaceError);
 			}
 			async function saveWorkspace() {
 				if (!project || workspaceBusy || !workspaceDraft.trim()) return;
@@ -6585,6 +6672,11 @@ window.__ModuleLoader__.load({
 							h('h2', { className: 'at-modaltitle' }, withIco('users', t('teamComposeTitle'), 16)),
 							h(TeamComposer, { t, talents, onSaved: (team) => { setTeamComposeOpen(false); void loadTeams(team && team.id); }, onCancel: () => setTeamComposeOpen(false) }))) : null,
 					peopleModel ? h(PeopleModelDialog, { t, catalog: modelCatalog, catalogError: modelCatalogError, people: peopleData ?? [], initial: peopleModel, onApply: applyPeopleModel, onClose: () => setPeopleModel(null) }) : null,
+					workspacePicker && (workspacePicker.form === 'new' ? newOpen : workspaceOpen) ? h(WorkspaceDirectoryBrowser, {
+						t, service: workspacePicker.service, initialPath: workspacePicker.initialPath,
+						onPick: (path) => { workspacePicker.onPick(path); setWorkspacePicker(null); },
+						onClose: () => setWorkspacePicker(null),
+					}) : null,
 					dialog ? h(WorkbenchDialog, { key: dialogSeqRef.current, t, dialog, onDismiss: () => setDialog(null) }) : null,
 					shortcutsOpen ? h(ModalBack, { onClose: () => setShortcutsOpen(false) },
 						h('div', { className: 'at-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('shortcutTitle') },

@@ -979,10 +979,10 @@ export function apply(ctx, config = {}) {
 		const pmoLastStaffing = new Map();
 		const pmoStaffingReviewWindows = new Map();
 		// 宿主同时在跑的子智能体上限：默认 8，见到容量报错就以报错里的数字为准（加人建议的排队提示用）。
-		let hostCapacity = HOST_SUBAGENT_LIMIT;
+		let observedHostCapacity = null;
 		const noteHostCapacity = (error) => {
 			const limit = capacityLimit(error);
-			if (limit !== null) hostCapacity = limit;
+			if (limit !== null) observedHostCapacity = limit;
 		};
 		const pmoLastEscalate = new Map();
 		const pmoLastReview = new Map();
@@ -1485,8 +1485,10 @@ export function apply(ctx, config = {}) {
 			const reviewWindow = diag.level === 'full' && reviewInterval > 0 ? Math.floor(now / reviewInterval) : null;
 			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
 			const suppressed = [];
+			const inTurn = (id) => turnsInFlight.has(id);
+			const capacity = observedHostCapacity ?? HOST_SUBAGENT_LIMIT;
 			const adviceList = planStaffingAdvice(staffingState, {
-				now, inTurn: (id) => turnsInFlight.has(id), capacity: hostCapacity,
+				now, inTurn, capacity,
 				humanId: projectRuntime.service.humanId(), wait: (config.staffingAdviceMinutes ?? 30) * 60_000,
 				onSuppressed: reviewDue ? (entry) => suppressed.push(entry) : undefined,
 			});
@@ -1494,7 +1496,8 @@ export function apply(ctx, config = {}) {
 				pmoStaffingReviewWindows.set(projectRuntime.id, reviewWindow);
 				try {
 					const review = staffingReview(staffingState, projectRuntime.ledger.events, {
-						now, intervalMs: reviewInterval, capacity: hostCapacity, advice: adviceList, suppressed,
+						now, intervalMs: reviewInterval, capacity, capacitySource: observedHostCapacity === null ? 'default' : 'host',
+						inTurn, advice: adviceList, suppressed,
 					});
 					diag.append({ ev: 'pmo.staffing.review', projectId: projectRuntime.id, window: reviewWindow, ...review });
 				} catch (error) {
