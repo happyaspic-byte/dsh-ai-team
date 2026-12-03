@@ -2636,17 +2636,19 @@ export function apply(ctx, config = {}) {
 		const dispose = webServer.register({
 			kind: 'prefix',
 			path: '/ai-team',
-			handler: async (req, res) => {
+			auth: 'required',
+			handler: async (req, res, peer) => {
 				try {
-					// 0.2.2 使用 requestRejection；0.2.3 的 admit 同时验证来源与会话。
-					// isTrustedRequest 只检查来源，不能作为认证栅栏。
-					const connection = serviceOf(ctx, 'connection');
+					// 0.2.3 的 WebServer 从宿主认证作用域传入 Peer；0.2.2 由 Connection 检查。
 					let rejection = 503;
-					if (typeof connection?.requestRejection === 'function') {
-						rejection = connection.requestRejection(req);
-					} else if (typeof connection?.admit === 'function') {
-						const admission = await connection.admit(req);
-						rejection = admission?.rejection ?? (admission?.peer ? undefined : 503);
+					if (peer) {
+						const aborted = peer.signal?.aborted;
+						if (typeof aborted === 'boolean') rejection = aborted ? 401 : undefined;
+					} else {
+						const connection = serviceOf(ctx, 'connection');
+						if (typeof connection?.requestRejection === 'function') {
+							rejection = connection.requestRejection(req);
+						}
 					}
 					if (rejection !== undefined) {
 						const status = rejection === 401 || rejection === 403 ? rejection : 503;

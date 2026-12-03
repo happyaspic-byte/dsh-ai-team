@@ -38,6 +38,7 @@
 ## 最近更新
 
 - **实时代理树槽位**（0.4.158）。支持 `capacityOf` 的宿主会在编制巡检中报告已占用和剩余槽位，建议新增成员时可看出同时启动是否需要排队。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
+- **DSH 0.2.3 Alpha 看板兼容**（0.4.158）。工作台沿用宿主 Web 路由的会话认证，修复已登录时看板仍加载失败的问题。感谢 [@Estelle00](https://github.com/Estelle00)，[#122](https://github.com/suifei/dsh-ai-team/issues/122)。
 - **会话建队建议与一句话调整编制**（0.4.157）。根据目标匹配团队预设并显示依据。可用一句话准备增员、改岗位或离队交接的草稿。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **从会话调整编制**（0.4.156）。可查看同一工作区的团队，从人才库增员、修改岗位或把原任务交给接手人后离队。变更经草稿确认。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)、[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
 - **从会话建队与分树容量**（0.4.155）。在 DSH 会话输入目标即可预览目录和岗位，确认后由现有流程创建项目。编制巡检和排队补投按项目代理树处理并发。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)、[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
@@ -430,7 +431,7 @@ round-19  DeepSeek + Zhipu 双 provider
 |---|---|---|
 | [@idontlikefruit](https://github.com/idontlikefruit) | 受阻状态的三组复现输入 [#115](https://github.com/suifei/dsh-ai-team/issues/115) | 统一看板徽标、读屏和分组统计的受阻判定，保留历史依赖 |
 | [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话建队与调整编制场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转，记录验收缺口与代理树的实时槽位。在 DSH 会话按目标建议预设，并确认一句话编制草稿及原任务交接 |
-| [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化 |
+| [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化，并在 Alpha 宿主验证看板登录 |
 | [@phm101299-ui](https://github.com/phm101299-ui) | PMO 冷恢复的复现、根因和桌面验证 [#112](https://github.com/suifei/dsh-ai-team/issues/112) | 让原 PMO 在宿主重启后带着模型路由继续工作，保留成员关系和任务 |
 | [@godfay-g](https://github.com/godfay-g) | 技能目录和 ZIP 的导入建议 [#109](https://github.com/suifei/dsh-ai-team/issues/109) | 成员与自定义人才可在文渊阁选择已安装的技能或导入完整技能包。0.4.151 统一新建人才的导入入口，并由文渊阁直接安装整包 |
 | [@qq958691165](https://github.com/qq958691165) | 归档项目的成员反馈、团队管理建议 [#103](https://github.com/suifei/dsh-ai-team/issues/103) | 人员池排除归档项目，侧栏集中管理项目成员与团队预设 |
