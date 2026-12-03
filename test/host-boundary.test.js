@@ -288,8 +288,10 @@ test('a session kickoff previews one verifiable sample and retries a failed proj
 test('opt-in staffing review samples pending work while PMO is off and keeps advice in diagnostics', async () => {
 	await withHome(async (root) => {
 		const projectId = 'prj_main';
+		const submittedAt = Date.now() - 3600_000;
+		let now = submittedAt;
 		const runtime = await ProjectRuntime.open({ rootDir: join(root, 'ai-team', 'test'), projectId, pmoAuto: false,
-			workspacePath: root, now: () => Date.now() - 3600_000 });
+			workspacePath: root, now: () => now });
 		const actor = { kind: 'human', memberId: 'mem_human' };
 		const dispatch = (type, payload) => runtime.service.dispatch({ projectId, actor, type, payload });
 		let queued;
@@ -299,6 +301,9 @@ test('opt-in staffing review samples pending work while PMO is off and keeps adv
 				resultDefinition: '说明每个样例出处', qaRequired: true, qaChecklist: ['出处可复核'] });
 			const { task: claimed } = await dispatch('task.claim', { taskId: task.id, expectedRevision: task.revision });
 			({ task: queued } = await dispatch('task.submit', { taskId: task.id, expectedRevision: claimed.revision, summary: '完成样例目录', evidence: ['本地目录'] }));
+			now = Date.now();
+			({ task: queued } = await dispatch('task.reassign', { taskId: queued.id, ownerId: 'mem_lead', expectedRevision: queued.revision }));
+			assert.deepEqual([queued.status, queued.submittedAt, queued.updatedAt], ['pending_acceptance', submittedAt, now]);
 		} finally {
 			runtime.close();
 		}
@@ -319,6 +324,8 @@ test('opt-in staffing review samples pending work while PMO is off and keeps adv
 			}
 			assert.ok(report, `no staffing review in ${diagPath}`);
 			assert.deepEqual([report.projectId, report.pmoAuto, report.pendingAcceptance.count], [projectId, false, 1]);
+			const waiting = Math.round((report.now - submittedAt) / 60_000);
+			assert.deepEqual(report.pendingAcceptance, { count: 1, oldestMinutes: waiting, meanMinutes: waiting });
 			assert.deepEqual(report.pendingAcceptanceWithoutReviewer.taskIds, [queued.id]);
 			assert.ok(report.advice.some(({ role, taskIds }) => role === 'qa' && taskIds.includes(queued.id)));
 			const response = await call(host.routes[0], 'GET', '/ai-team/api/bootstrap');
