@@ -23,6 +23,7 @@ import { resolveDefaultWorkspace } from './lib/host/default-workspace.js';
 import { hostPlatform, requireWorkspaceDirectory, workspaceExample } from './lib/host/workspace-path.js';
 import { sessionTeamCommand } from './lib/host/session-team-command.js';
 import { createSessionRoster } from './lib/host/session-roster.js';
+import { createSessionTasks } from './lib/host/session-tasks.js';
 import { migrateLegacyNamespace, resolveProfile } from './lib/ledger/namespace.js';
 import { ids } from './lib/domain/ids.js';
 import { ERRORS, fail } from './lib/domain/errors.js';
@@ -2590,6 +2591,16 @@ export function apply(ctx, config = {}) {
 			diag.append({ ev: 'member.activation.disposed', memberId, sessionId, reason });
 		}
 
+		const sessionProjectAccess = {
+			async runtimes() {
+				await ready;
+				if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
+				return booted.runtimes.values();
+			},
+			isAvailable: (runtime) => !disposed && projectRuntime(runtime.id) === runtime
+				&& !peopleProjectIsArchived(booted.registry.list().find(({ id }) => id === runtime.id), runtime),
+			actor: { kind: 'human', memberId: HUMAN_ID },
+		};
 		const nativeTeamCommand = sessionTeamCommand({
 			prepare(input) {
 				const project = projectInput(input);
@@ -2620,17 +2631,11 @@ export function apply(ctx, config = {}) {
 			},
 			create: async (id, input) => (await activateProject(id, { ...input, pmoAuto: false })).service.state.projects[id],
 			prepareRoster: createSessionRoster({
-				async runtimes() {
-					await ready;
-					if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
-					return booted.runtimes.values();
-				},
-				isAvailable: (runtime) => !disposed && projectRuntime(runtime.id) === runtime
-					&& !peopleProjectIsArchived(booted.registry.list().find(({ id }) => id === runtime.id), runtime),
+				...sessionProjectAccess,
 				catalog: () => talentCatalog(diag),
-				actor: { kind: 'human', memberId: HUMAN_ID },
 				disposeMemberActivation,
 			}),
+			prepareTasks: createSessionTasks(sessionProjectAccess),
 			diag,
 		});
 		const registerSessionCommand = (scoped) => {

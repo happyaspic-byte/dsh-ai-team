@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { describeWake, planWakes } from '../lib/host/waker.js';
+import { TASK_BATCH_EVENT, applyEvent } from '../lib/ledger/fold.js';
 
 const state = {
 	members: {
@@ -36,6 +37,26 @@ test('assignment and submission wake the responsible Agent', () => {
 	assert.deepEqual(submitted.map((item) => [item.memberId, item.reason]), []);
 	const changes = planWakes(state, { event: { type: 'task/changes-requested', seq: 6, payload: { taskId: 't2' } } }, {});
 	assert.deepEqual(changes.map((item) => [item.memberId, item.reason]), [['a2', 'changes_requested']]);
+});
+
+test('a confirmed task batch folds every card and plans the usual assignment wake once per card', () => {
+	const initial = { ...state, tasks: {}, lastSeq: 1 };
+	const changes = ['new-1', 'new-2'].map((taskId, index) => ({
+		type: 'task/created', payload: { taskId, number: index + 1, title: '整理文档', ownerId: 'h1', assigneeId: 'a2' },
+	}));
+	const event = { type: TASK_BATCH_EVENT, seq: 2, at: 1, actor: { kind: 'human' }, payload: { changes } };
+	const next = applyEvent(initial, event);
+	assert.deepEqual(Object.keys(next.tasks), ['new-1', 'new-2']);
+	assert.equal(next.lastSeq, 2);
+	assert.equal(applyEvent(next, event), next);
+	const plans = planWakes(next, { event }, {}, { projectId: 'p1' });
+	assert.deepEqual(plans.map(({ taskId, memberId, reason }) => [taskId, memberId, reason]), [
+		['new-1', 'a2', 'task_assigned'], ['new-2', 'a2', 'task_assigned'],
+	]);
+	assert.equal(new Set(plans.map(({ key }) => key)).size, 2);
+	const invalid = { ...event, payload: { changes: [...changes, { type: 'member/left-team', payload: { memberId: 'a2' } }] } };
+	assert.deepEqual(applyEvent(initial, invalid).tasks, {});
+	assert.deepEqual(planWakes(next, { event: invalid }), []);
 });
 
 test('a Human DM wakes exactly the target member', () => {

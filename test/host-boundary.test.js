@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { apply } from '../index.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
-import { ROSTER_BATCH_EVENT } from '../lib/ledger/fold.js';
+import { ROSTER_BATCH_EVENT, TASK_BATCH_EVENT } from '../lib/ledger/fold.js';
 
 // 宿主边界上的两处缺陷（2026-11-15 代码审视）：
 //   1. HTTP 路由不过 Connection 信任栅栏——任何网页都能跨站以 Human 身份发命令；
@@ -368,6 +368,76 @@ test('a grouped session roster confirmation keeps all changes together and reval
 			assert.deepEqual(recorded[0].payload.changes.map(({ type }) => type), [
 				'project/member-added', 'member/profile-updated', 'task/taken-over', 'task/taken-over', 'member/left-team',
 			]);
+		} finally {
+			await host.dispose();
+		}
+	});
+});
+
+test('native task drafts create a complete batch and protect assignments against stale confirmations', async () => {
+	await withHome(async (root) => {
+		const workspace = join(root, '会话建卡');
+		await mkdir(workspace);
+		let command;
+		const host = makeCtx({ commands: { register(spec) { command = spec; return () => {}; } } });
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			const session = { id: 'task-session', header: { cwd: workspace } };
+			const invoke = (rawInput, current = session) => command.handler({ agent: { session: current }, rawInput });
+			const preview = async (input) => {
+				const result = await invoke(input);
+				assert.equal(result.kind, 'success', result.text);
+				return { ...result, id: /确认 ((?:prj|draft)_[0-9A-Z]+)/.exec(result.text)[1] };
+			};
+			const { id: projectId } = await preview('建队 --team docs 整理接口文档');
+			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'success');
+			const appState = async () => (await call(host.routes[0], 'GET', `/ai-team/api/bootstrap?project=${projectId}`)).body;
+			const commandsUrl = `/ai-team/api/projects/${projectId}/commands`;
+			const projectBefore = await appState();
+			const row = '整理接口清单 | 墨痕 | 列出请求与响应 | 字段有出处；样例可核对';
+			const batch = `任务\n${row}\n复核术语 | mem_editor | 标出命名差异`;
+			assert.equal((await invoke(`任务\n${row}\n缺少人员 | 未知成员 | 列出证据`)).kind, 'error');
+			assert.match((await invoke(`任务\n${row}\n${row}`)).text, /already exists/);
+			assert.equal((await invoke('任务 复核文档 | 校书')).kind, 'error');
+			const pending = await preview(batch);
+			assert.match(pending.text, /独立验收　字段有出处；样例可核对/);
+			assert.match(pending.text, /复核术语 → 校书（mem_editor）/);
+			assert.deepEqual((await appState()).tasks, projectBefore.tasks);
+			assert.equal((await invoke(`确认 ${pending.id}`, { ...session, id: 'another-session' })).kind, 'error');
+			assert.equal((await invoke(`取消 ${pending.id}`)).text, '已取消任务草稿。');
+			assert.deepEqual((await appState()).tasks, projectBefore.tasks);
+			const { id } = await preview(batch);
+			const [first, repeat] = await Promise.all([invoke(`确认 ${id}`), invoke(`确认 ${id}`)]);
+			assert.equal(first.kind, 'success', first.text);
+			assert.deepEqual(repeat, first);
+			const after = await appState();
+			const tasks = after.tasks.sort((a, b) => a.number - b.number);
+			assert.deepEqual(tasks.map(({ number, assigneeId, resultDefinition, qaRequired, qaChecklist }) =>
+				[number, assigneeId, resultDefinition, qaRequired, qaChecklist]), [
+				[1, 'mem_writer', '列出请求与响应', true, ['字段有出处', '样例可核对']],
+				[2, 'mem_editor', '标出命名差异', false, []],
+			]);
+			assert.equal(after.project.pmoAuto, false);
+			const [task] = tasks;
+			const stale = await preview(`分派 ${projectId} #${task.number} 校书`);
+			const concurrent = await call(host.routes[0], 'POST', commandsUrl, {
+				type: 'task.assign', payload: { taskId: task.id, expectedRevision: task.revision, assigneeId: 'mem_lead' },
+			});
+			assert.equal(concurrent.status, 200);
+			assert.match((await invoke(`确认 ${stale.id}`)).text, /任务已变化/);
+			assert.equal((await appState()).tasks.find(({ id }) => id === task.id).assigneeId, 'mem_lead');
+			const reassignment = await preview(`分派 #${task.number} 校书`);
+			assert.equal((await invoke(`确认 ${reassignment.id}`)).kind, 'success');
+			const reassigned = (await appState()).tasks.find(({ id }) => id === task.id);
+			assert.deepEqual([reassigned.number, reassigned.revision, reassigned.assigneeId], [task.number, task.revision + 2, 'mem_editor']);
+			const file = join(root, 'ai-team', 'test', 'projects', projectId, 'ledger-000001.jsonl');
+			const events = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+			const recorded = events.filter(({ type }) => type === TASK_BATCH_EVENT);
+			assert.equal(recorded.length, 1);
+			assert.equal(recorded[0].correlationId, id);
+			assert.deepEqual(recorded[0].payload.changes.map(({ type, payload }) => [type, payload.taskId]), tasks.map(({ id }) => ['task/created', id]));
+			assert.equal(events.filter(({ type }) => type === 'task/created').length, 0);
+			assert.equal(events.filter(({ type, correlationId }) => type === 'task/assigned' && correlationId === reassignment.id).length, 1);
 		} finally {
 			await host.dispose();
 		}
