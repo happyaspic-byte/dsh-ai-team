@@ -37,6 +37,8 @@
 
 ## 最近更新
 
+- **会话一次确认多项编制调整**（0.4.161）。增员、改岗位和原任务交接可进入同一份草稿，核对整组后一次写入。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
+- **巡检验收流量**（0.4.161）。巡检在同一条记录里报告本窗口提交、通过与退回的次数，另列人工自验，方便和待验收积压、槽位余量对照。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
 - **会话建队按目标补位**（0.4.160）。当目标明确需要的岗位能补齐预设空缺时，同一草稿会列出新增岗位和匹配依据。确认时重新核对整份编制。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **会话建队人数核对**（0.4.159）。目标可用「配 6 个人」指定人数，草稿列出目标人数和预设编制，人数不一致时先提示调整预设。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **实时代理树槽位**（0.4.158）。支持 `capacityOf` 的宿主会在编制巡检中报告已占用和剩余槽位，建议新增成员时可看出同时启动是否需要排队。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
@@ -155,12 +157,13 @@ const svg = HashAvatar.svg('墨渊', { gender: 'male', age: 'middle', race: 'asi
 
 `/ai-team 编制` 显示当前工作区的项目与成员编号。同一工作区有多个项目时，先选项目，使用 `/ai-team 编制 项目ID` 查看成员。用 `/ai-team 人才 [关键词]` 查看人才编号。
 
-也可以用 `/ai-team 调整` 说清一件事。同一工作区有多个项目时，在句子前加项目编号。同名成员或人才会列出编号供选择。
+可以用 `/ai-team 调整` 在一句话里说明同一个项目的几项调整。同一工作区有多个项目时，在句子前加项目编号。同名成员或人才会列出编号供选择。
 
 ```text
 /ai-team 调整 给团队加一位文案
 /ai-team 调整 把校书的岗位改为文档协调
 /ai-team 调整 让墨痕把任务交给校书后离队
+/ai-team 调整 给团队加一位文案，并把校书的岗位改为文档协调，再让墨痕把任务交给校书后离队
 ```
 
 ```text
@@ -169,7 +172,7 @@ const svg = HashAvatar.svg('墨渊', { gender: 'male', age: 'middle', race: 'asi
 /ai-team 离队 项目ID 成员ID [接手人ID]
 ```
 
-变更命令先显示草稿，用同一会话里的确认命令写入。有未收口任务时须指定项目内的接手人，插件交接原卡后再将成员移入人才池。草稿生成后若成员、人才或任务有变化，重新预览再确认。
+变更命令先显示草稿，用同一会话里的确认命令写入。有未收口任务时须指定项目内会留队的接手人。多项调整共用一条账本记录，确认时重新核对成员、人才与原任务。有冲突或草稿过期时，先重新预览再确认。
 
 ### 按蓝图试跑
 
@@ -183,7 +186,7 @@ const svg = HashAvatar.svg('墨渊', { gender: 'male', age: 'middle', race: 'asi
 
 ### 只读编制巡检试跑
 
-在当前 DSH profile 的 `ai-team` 配置中设 `staffingReviewMinutes: 180` 和 `diagLevel: full` 后，启用 PMO 自动的运行中普通项目会随现有巡检周期采样，每个时间窗口记录一次。`staffingReviewMinutes: 0`（默认）关闭采样。诊断日志中的 `pmo.staffing.review` 包含岗位已分配队列、可认领与待验收队列、最长及平均等待，以及采样窗口内每位成员的提交、验收和退回。返工率按退回的本窗口提交除以本窗口提交数计算，零样本为空。
+在当前 DSH profile 的 `ai-team` 配置中设 `staffingReviewMinutes: 180` 和 `diagLevel: full` 后，启用 PMO 自动的运行中普通项目会随现有巡检周期采样，每个时间窗口记录一次。`staffingReviewMinutes: 0`（默认）关闭采样。诊断日志中的 `pmo.staffing.review` 包含岗位已分配队列、可认领与待验收队列、最长及平均等待，以及采样窗口内每位成员的提交、验收和退回。返工率按退回的本窗口提交除以本窗口提交数计算，零样本为空。项目级 `acceptanceActivity` 按 `since`、`now` 内的账本记录计数，包含已离队成员和人工处理的结果。通过次数包含人工自验，日志另外列出自验次数。
 
 巡检还会记录没有合格验收人的任务 ID 和在队成员运行回合数。宿主提供 `capacityOf` 时，`host-live` 表示当前代理树的实时槽位快照，`occupiedSlots` 和 `remainingSlots` 分别记录占用和余量。`host` 表示这棵树的容量回执，`default` 表示默认估计。这两种来源的占用和余量字段为空。宿主释放槽位后，插件优先补投本树排队最久的成员。加人建议会提示采样时的槽位不足，长期无人可验收的任务也会进入现有补位建议。
 
@@ -434,7 +437,7 @@ round-19  DeepSeek + Zhipu 双 provider
 | 贡献者 | 贡献 | 带来的进展 |
 |---|---|---|
 | [@idontlikefruit](https://github.com/idontlikefruit) | 受阻状态的三组复现输入 [#115](https://github.com/suifei/dsh-ai-team/issues/115) | 统一看板徽标、读屏和分组统计的受阻判定，保留历史依赖 |
-| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话建队、指定人数、按目标补位与调整编制场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转，记录验收缺口与代理树的实时槽位。在 DSH 会话按目标建议预设、核对人数和补位依据，确认建队及原任务交接 |
+| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话建队、指定人数、按目标补位与调整编制场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转，可按窗口对照验收流量和代理树槽位。在 DSH 会话按目标建议预设、核对人数和补位依据，一次确认多项编制调整及原任务交接 |
 | [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化，并在 Alpha 宿主验证看板登录 |
 | [@phm101299-ui](https://github.com/phm101299-ui) | PMO 冷恢复的复现、根因和桌面验证 [#112](https://github.com/suifei/dsh-ai-team/issues/112) | 让原 PMO 在宿主重启后带着模型路由继续工作，保留成员关系和任务 |
 | [@godfay-g](https://github.com/godfay-g) | 技能目录和 ZIP 的导入建议 [#109](https://github.com/suifei/dsh-ai-team/issues/109) | 成员与自定义人才可在文渊阁选择已安装的技能或导入完整技能包。0.4.151 统一新建人才的导入入口，并由文渊阁直接安装整包 |

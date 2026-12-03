@@ -26,6 +26,7 @@ import {
 } from '../lib/ledger/checkpoint.js';
 import {
 	FOLD_STATE_VERSION,
+	ROSTER_BATCH_EVENT,
 	TASK_STATUS,
 	applyEvent,
 	fold,
@@ -189,6 +190,47 @@ test('appendMany 在全新账本上跨多段时仍连续编号', async (t) => {
 	assert.equal(writer.readAll().length, 3);
 	assert.equal(verifyChain(writer.readAll(), { projectId: PROJECT_ID }).ok, true);
 	writer.close();
+});
+
+test('conditional append checks the durable head after earlier queued writes', async (t) => {
+	const { dir, track } = tempLedger(t);
+	const writer = track(new LedgerWriter({ dir, projectId: PROJECT_ID }));
+	writer.open();
+	await writer.append(draft('project/created', { name: 'P' }));
+	const expectedHeadSeq = writer.head.seq;
+	const prior = writer.append(draft('project/member-added', { memberId: 'mem_editor', name: '编辑' }));
+	const rejected = assert.rejects(writer.append(draft(ROSTER_BATCH_EVENT, { changes: [] }), { expectedHeadSeq }),
+		{ code: 'E_LEDGER_HEAD_CHANGED', details: { expected: 1, actual: 2 } });
+	await prior;
+	await rejected;
+	assert.deepEqual(writer.readAll().map(({ type }) => type), ['project/created', 'project/member-added']);
+});
+
+test('a roster record replays its ordered changes once and rejects an unsupported child as a whole', async (t) => {
+	const { dir, track } = tempLedger(t);
+	const ledger = track(openLedger({ dir, projectId: PROJECT_ID }));
+	await ledger.append(draft('project/member-added', { memberId: 'mem_editor', name: '编辑', role: '文档编辑' }));
+	const before = { ...ledger.state, pmoNews: false, pmoFreeWave: false, pmoRoundsUsed: 2 };
+	// 修改岗位属于簿记，整组提交不能顺带重置 PMO 预算。
+	const roleChanges = [
+		{ type: 'member/profile-updated', payload: { memberId: 'mem_editor', role: '文档协调' } },
+		{ type: 'member/profile-updated', payload: { memberId: 'mem_editor', role: '文档核对' } },
+	];
+	const head = ledger.head.seq + 1;
+	const envelope = {
+		seq: head, type: ROSTER_BATCH_EVENT, at: BASE_AT, actor: { kind: 'human' },
+		projectId: PROJECT_ID, payload: { changes: roleChanges },
+	};
+	const once = applyEvent(before, envelope);
+	assert.equal(once.lastSeq, head);
+	assert.equal(once.members.mem_editor.role, '文档核对');
+	assert.equal(once.members.mem_editor.profileVersion, 3);
+	assert.equal(once.pmoNews, false);
+	assert.equal(once.pmoRoundsUsed, 2);
+	assert.equal(applyEvent(once, envelope), once);
+	const malformed = applyEvent(before, { ...envelope, payload: { changes: [...roleChanges, { type: 'task/created', payload: {} }] } });
+	assert.equal(malformed.lastSeq, head);
+	assert.equal(malformed.members, before.members);
 });
 
 test('账本被篡改 1 字节时 hash 链检出，且不会误当尾撕裂截断', async (t) => {

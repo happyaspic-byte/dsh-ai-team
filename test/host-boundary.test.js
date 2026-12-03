@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { apply } from '../index.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
+import { ROSTER_BATCH_EVENT } from '../lib/ledger/fold.js';
 
 // 宿主边界上的两处缺陷（2026-11-15 代码审视）：
 //   1. HTTP 路由不过 Connection 信任栅栏——任何网页都能跨站以 Human 身份发命令；
@@ -241,10 +242,8 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.equal((await invoke(`增员 ${otherId} copywriter`)).kind, 'error');
 			assert.match((await invoke('人才 copywriter')).text, /妙笔/);
 			const before = await appState();
-			const multiple = await invoke('调整 给团队加一位妙笔并把校书的岗位改为文档协调');
-			assert.equal(multiple.kind, 'error');
-			assert.match(multiple.text, /一句话只能准备一项调整/);
-			assert.doesNotMatch(multiple.text, /确认用/);
+			const multiple = await previewId('调整 给团队加一位妙笔并把校书的岗位改为文档协调');
+			assert.equal((await invoke(`取消 ${multiple}`)).kind, 'success');
 			assert.deepEqual((await appState()).members, before.members);
 			const hire = await previewId('调整 给团队加一位妙笔');
 			assert.equal((await invoke(`确认 ${hire}`, { id: 's-stranger', header: { cwd: workspace } })).kind, 'error');
@@ -283,8 +282,9 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.equal(tasks.find(({ id }) => id === first.task.id).revision, first.task.revision + 1);
 			assert.equal(tasks.find(({ id }) => id === second.task.id).revision, second.task.revision + 1);
 			assert.equal(after.project.pmoAuto, false);
-			const grouped = await invoke('调整 把校书的岗位改为文档协调并让妙笔离队');
+			const grouped = await invoke('调整 把校书的岗位改为文档复核并让校书离队');
 			assert.equal(grouped.kind, 'error');
+			assert.match(grouped.text, /多项调整涉及成员/);
 			await write('member.add', { name: '校书', role: '写作' });
 			const duplicate = await invoke('调整 把校书的岗位改为文档编辑');
 			assert.equal(duplicate.kind, 'error');
@@ -294,6 +294,80 @@ test('native roster drafts keep changes in one project and preserve original tas
 			const needProject = await invoke('调整 给团队加一位妙笔');
 			assert.match(needProject.text, /同一工作区有多个项目/);
 			assert.doesNotMatch(needProject.text, /确认用|另一项目/);
+		} finally {
+			await host.dispose();
+		}
+	});
+});
+
+test('a grouped session roster confirmation keeps all changes together and revalidates the original cards', async () => {
+	await withHome(async (root) => {
+		const workspace = join(root, '协作调整');
+		await mkdir(workspace);
+		let command;
+		const host = makeCtx({ commands: { register(spec) { command = spec; return () => {}; } } });
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			const session = { id: 's-grouped-roster', header: { cwd: workspace } };
+			const invoke = (rawInput) => command.handler({ agent: { session }, rawInput });
+			const initialDraft = await invoke('建队 --team docs 整理接口文档');
+			const projectId = /确认 (prj_[0-9A-Z]+)/.exec(initialDraft.text)[1];
+			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'success');
+			const appState = async () => (await call(host.routes[0], 'GET', `/ai-team/api/bootstrap?project=${projectId}`)).body;
+			const addTask = async (title) => {
+				const result = await call(host.routes[0], 'POST', `/ai-team/api/projects/${projectId}/commands`, {
+					type: 'task.create', payload: { title, ownerId: 'mem_writer', resultDefinition: '补齐接口说明' },
+				});
+				assert.equal(result.status, 200, JSON.stringify(result.body));
+				return result.body.task;
+			};
+			const initialTask = await addTask('整理接口清单');
+			const original = await appState();
+			const conflicting = await invoke('调整 让墨痕把任务交给校书后离队，并让校书离队');
+			assert.equal(conflicting.kind, 'error');
+			assert.match(conflicting.text, /接手人也要离队/);
+			assert.deepEqual((await appState()).members, original.members);
+
+			const request = '调整 给团队加一位文案，并把校书的岗位改为文档协调，再让墨痕把任务交给校书后离队';
+			const preview = async () => {
+				const result = await invoke(request);
+				assert.equal(result.kind, 'success', result.text);
+				assert.match(result.text, /增员　妙笔/);
+				assert.match(result.text, /岗位　校书.*文档协调/);
+				assert.match(result.text, /接手人　校书/);
+				assert.match(result.text, /整理接口清单/);
+				return /确认 (draft_[0-9A-Z]+)/.exec(result.text)[1];
+			};
+			const oldDraft = await preview();
+			const newTask = await addTask('补充响应样例');
+			const stale = await invoke(`确认 ${oldDraft}`);
+			assert.equal(stale.kind, 'error');
+			assert.match(stale.text, /成员、人才或任务已变化/);
+			assert.deepEqual((await appState()).members, original.members);
+			const draftId = await preview();
+			assert.deepEqual((await appState()).members, original.members);
+			const [first, repeat] = await Promise.all([invoke(`确认 ${draftId}`), invoke(`确认 ${draftId}`)]);
+			assert.equal(first.kind, 'success', first.text);
+			assert.deepEqual(repeat, first);
+			assert.match(first.text, /已确认 3 项编制调整/);
+			assert.match(first.text, /交接了 2 张原任务/);
+			const after = await appState();
+			assert.equal(after.members.filter(({ talent }) => talent === 'copywriter').length, 1);
+			assert.equal(after.members.find(({ id }) => id === 'mem_editor').role, '文档协调');
+			assert.equal(after.members.find(({ id }) => id === 'mem_writer').status, 'retired');
+			for (const task of [initialTask, newTask]) {
+				const current = after.tasks.find(({ id }) => id === task.id);
+				assert.equal(current.ownerId, 'mem_editor');
+				assert.equal(current.revision, task.revision + 1);
+			}
+			const file = join(root, 'ai-team', 'test', 'projects', projectId, 'ledger-000001.jsonl');
+			const entries = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+			const recorded = entries.filter(({ type }) => type === ROSTER_BATCH_EVENT);
+			assert.equal(recorded.length, 1);
+			assert.equal(recorded[0].correlationId, draftId);
+			assert.deepEqual(recorded[0].payload.changes.map(({ type }) => type), [
+				'project/member-added', 'member/profile-updated', 'task/taken-over', 'task/taken-over', 'member/left-team',
+			]);
 		} finally {
 			await host.dispose();
 		}
