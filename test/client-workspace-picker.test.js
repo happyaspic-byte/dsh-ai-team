@@ -11,6 +11,7 @@ assert.ok(start >= 0 && end > start, 'project picker handlers must exist');
 for (const [action, name] of [['pickNewWorkspace', 'new project'], ['pickProjectWorkspace', 'edit project']]) {
 	function setup(service, error = 'previous-error', useContextGetter = true) {
 		const draft = { path: 'D:/manual', error };
+		let browser;
 		const setPath = (value) => { draft.path = value; };
 		const setError = (value) => { draft.error = typeof value === 'function' ? value(draft.error) : value; };
 		const inactiveSetter = () => assert.fail('picker wrote to the other form');
@@ -22,8 +23,12 @@ for (const [action, name] of [['pickNewWorkspace', 'new project'], ['pickProject
 			setWorkspaceDraft: isNew ? inactiveSetter : setPath,
 			setNError: isNew ? setError : inactiveSetter,
 			setWorkspaceError: isNew ? inactiveSetter : setError,
+			nWorkspace: draft.path,
+			workspaceDraft: draft.path,
+			workspacePickRequest: { current: 0 },
+			setWorkspacePicker: (next) => { browser = next; },
 		});
-		return { draft, pick };
+		return { draft, pick, browser: () => browser };
 	}
 
 	test(name + ': native selection replaces draft and clears an earlier picker error', async () => {
@@ -55,5 +60,19 @@ for (const [action, name] of [['pickNewWorkspace', 'new project'], ['pickProject
 		const { draft, pick } = setup({ pickDirectory: async () => { throw new Error('directory picker failed: native chooser timed out'); } });
 		await pick();
 		assert.deepEqual(draft, { path: 'D:/manual', error: 'workspacePickFailed' });
+	});
+
+	test(name + ': browse-only host offers the directory list and commits only an explicit selection', async () => {
+		const service = {
+			pickDirectory: async () => { throw new Error('directory picker failed: directoryPicker.pick needs the native capability; the composed picker serves "browse"'); },
+			listDirectory: async () => assert.fail('the browser owns listing requests'),
+		};
+		const { draft, pick, browser } = setup(service, 'workspacePickUnavailable');
+		await pick();
+		assert.equal(browser()?.service, service);
+		assert.equal(browser().initialPath, 'D:/manual');
+		assert.deepEqual(draft, { path: 'D:/manual', error: 'workspacePickUnavailable' });
+		browser().onPick('D:/browsed');
+		assert.deepEqual(draft, { path: 'D:/browsed', error: '' });
 	});
 }
