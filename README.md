@@ -37,6 +37,7 @@
 
 ## 最近更新
 
+- **手动调度项目也能巡检编制**（0.4.164）。打开巡检设置后，即使关闭 PMO 自动，也可按窗口观察待验收任务、验收流量和代理树槽位。采样建议留在诊断日志。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
 - **一句目标开工**（0.4.163）。在 DSH 会话输入 `/ai-team 开工 目标`，可一起核对预设、编制、首发样稿、执行人和验收条件。确认后创建项目并派发首发任务。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **会话里建卡和分派**（0.4.162）。可核对整批任务的执行人、交付标准和独立验收项，再一次确认到文渊阁。待领取的原卡也能在会话里分派。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **会话一次确认多项编制调整**（0.4.161）。增员、改岗位和原任务交接可进入同一份草稿，核对整组后一次写入。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
@@ -202,7 +203,7 @@ const svg = HashAvatar.svg('墨渊', { gender: 'male', age: 'middle', race: 'asi
 
 ### 只读编制巡检试跑
 
-在当前 DSH profile 的 `ai-team` 配置中设 `staffingReviewMinutes: 180` 和 `diagLevel: full` 后，启用 PMO 自动的运行中普通项目会随现有巡检周期采样，每个时间窗口记录一次。`staffingReviewMinutes: 0`（默认）关闭采样。诊断日志中的 `pmo.staffing.review` 包含岗位已分配队列、可认领与待验收队列、最长及平均等待，以及采样窗口内每位成员的提交、验收和退回。返工率按退回的本窗口提交除以本窗口提交数计算，零样本为空。项目级 `acceptanceActivity` 按 `since`、`now` 内的账本记录计数，包含已离队成员和人工处理的结果。通过次数包含人工自验，日志另外列出自验次数。
+在当前 DSH profile 的 `ai-team` 配置中设 `staffingReviewMinutes: 180` 和 `diagLevel: full` 后，运行中的普通项目会随现有巡检周期采样，每个时间窗口记录一次。关闭 PMO 自动时，采样建议只写入诊断日志。暂停项目会暂停巡检，`staffingReviewMinutes: 0`（默认）关闭采样。诊断日志中的 `pmo.staffing.review` 记录采样时的 `pmoAuto`、岗位已分配队列、可认领与待验收队列、最长及平均等待，以及采样窗口内每位成员的提交、验收和退回。返工率按退回的本窗口提交除以本窗口提交数计算，零样本为空。项目级 `acceptanceActivity` 按 `since`、`now` 内的账本记录计数，包含已离队成员和人工处理的结果。通过次数包含人工自验，日志另外列出自验次数。
 
 巡检还会记录没有合格验收人的任务 ID 和在队成员运行回合数。宿主提供 `capacityOf` 时，`host-live` 表示当前代理树的实时槽位快照，`occupiedSlots` 和 `remainingSlots` 分别记录占用和余量。`host` 表示这棵树的容量回执，`default` 表示默认估计。这两种来源的占用和余量字段为空。宿主释放槽位后，插件优先补投本树排队最久的成员。加人建议会提示采样时的槽位不足，长期无人可验收的任务也会进入现有补位建议。
 
@@ -453,7 +454,7 @@ round-19  DeepSeek + Zhipu 双 provider
 | 贡献者 | 贡献 | 带来的进展 |
 |---|---|---|
 | [@idontlikefruit](https://github.com/idontlikefruit) | 受阻状态的三组复现输入 [#115](https://github.com/suifei/dsh-ai-team/issues/115) | 统一看板徽标、读屏和分组统计的受阻判定，保留历史依赖 |
-| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话按目标建队开工、指定人数、按目标补位、调整编制与任务分派场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转，可按窗口对照验收流量和代理树槽位。在 DSH 会话按目标核对团队和首发样稿后一次确认开工，也可调整编制、交接原任务或分派已有卡片 |
+| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话按目标建队开工、指定人数、按目标补位、调整编制与任务分派场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转。手动调度的项目也可以按巡检窗口对照验收流量和代理树槽位。在 DSH 会话按目标核对团队和首发样稿后一次确认开工，也可调整编制、交接原任务或分派已有卡片 |
 | [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化，并在 Alpha 宿主验证看板登录 |
 | [@phm101299-ui](https://github.com/phm101299-ui) | PMO 冷恢复的复现、根因和桌面验证 [#112](https://github.com/suifei/dsh-ai-team/issues/112) | 让原 PMO 在宿主重启后带着模型路由继续工作，保留成员关系和任务 |
 | [@godfay-g](https://github.com/godfay-g) | 技能目录和 ZIP 的导入建议 [#109](https://github.com/suifei/dsh-ai-team/issues/109) | 成员与自定义人才可在文渊阁选择已安装的技能或导入完整技能包。0.4.151 统一新建人才的导入入口，并由文渊阁直接安装整包 |

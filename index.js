@@ -1395,6 +1395,39 @@ export function apply(ctx, config = {}) {
 				diag.append({ ev: 'blueprint.advance.fail', projectId: runtime.id, message: error?.message ?? String(error) });
 			}
 		};
+		const inspectStaffing = (projectRuntime) => {
+			const staffingState = projectRuntime.service.state;
+			const project = staffingState.projects?.[projectRuntime.id];
+			if (disposed || !project || project.status === 'archived' || project.runState === 'stopped') return [];
+			const pmoAuto = project.pmoAuto !== false;
+			const now = Date.now();
+			const reviewInterval = (config.staffingReviewMinutes ?? 0) * 60_000;
+			const reviewWindow = diag.level === 'full' && reviewInterval > 0 ? Math.floor(now / reviewInterval) : null;
+			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
+			if (!pmoAuto && (!reviewDue || project.blueprint)) return [];
+			const suppressed = [];
+			const inTurn = (id) => turnsInFlight.has(id);
+			const hostCapacity = treeCapacity.read(hosts.get(projectRuntime.id)?.agent, serviceOf(ctx, 'subagents'));
+			const capacity = hostCapacity.capacity ?? HOST_SUBAGENT_LIMIT;
+			const adviceList = planStaffingAdvice(staffingState, {
+				now, inTurn, capacity, remainingSlots: hostCapacity.remainingSlots,
+				humanId: projectRuntime.service.humanId(), wait: (config.staffingAdviceMinutes ?? 30) * 60_000,
+				onSuppressed: reviewDue ? (entry) => suppressed.push(entry) : undefined,
+			});
+			if (reviewDue) {
+				pmoStaffingReviewWindows.set(projectRuntime.id, reviewWindow);
+				try {
+					const review = staffingReview(staffingState, projectRuntime.ledger.events, {
+						...hostCapacity, now, intervalMs: reviewInterval, capacity,
+						inTurn, advice: adviceList, suppressed,
+					});
+					diag.append({ ev: 'pmo.staffing.review', projectId: projectRuntime.id, window: reviewWindow, pmoAuto, ...review });
+				} catch (error) {
+					diag.append({ ev: 'pmo.staffing.review.fail', projectId: projectRuntime.id, message: error?.message ?? String(error) });
+				}
+			}
+			return pmoAuto ? adviceList : [];
+		};
 		const pmoTick = async (projectRuntime) => {
 			if (projectRuntime === null || projectRuntime === undefined) return;
 			// 归档修复重试点：boot 时 workspaceRegistry 往往还没 active，等 tick
@@ -1441,10 +1474,13 @@ export function apply(ctx, config = {}) {
 			// 门禁必须在 await 之后重新取：reconcileJobs 可能耗时数秒，期间 Human
 			// 可能已经停用 PMO / 归档 / 停止项目，用 await 之前的快照会继续写账本。
 			const project = projectRuntime.service.state.projects?.[projectRuntime.id];
-			if (project === undefined || project.pmoAuto === false || project.status === 'archived') return;
 			// P6 停止门：stopped 项目停止一切派发（补派/心跳/升级/continue 全停），
 			// 正在执行的回合自然完成；唤醒事件 hook 同样检查（见 wakeFromResult）。
-			if (project.runState === 'stopped') return;
+			if (!project || project.status === 'archived' || project.runState === 'stopped') return;
+			if (project.pmoAuto === false) {
+				inspectStaffing(projectRuntime);
+				return;
+			}
 			for (const member of Object.values(state.members ?? {})) {
 				if (member.kind === 'agent' && typeof member.sessionId === 'string') {
 					await titleMemberSession(projectRuntime, member);
@@ -1505,34 +1541,9 @@ export function apply(ctx, config = {}) {
 				}, {});
 			}
 			// 加人建议：推进过慢（待办没人接 / 待验收排长队）时给 Human 收件箱一条建议，由 Human 决定（planStaffingAdvice）。
-			const staffingState = projectRuntime.service.state;
-			const reviewInterval = (config.staffingReviewMinutes ?? 0) * 60_000;
-			const reviewWindow = diag.level === 'full' && reviewInterval > 0 ? Math.floor(now / reviewInterval) : null;
-			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
-			const suppressed = [];
-			const inTurn = (id) => turnsInFlight.has(id);
-			const hostCapacity = treeCapacity.read(hosts.get(projectRuntime.id)?.agent, serviceOf(ctx, 'subagents'));
-			const capacity = hostCapacity.capacity ?? HOST_SUBAGENT_LIMIT;
-			const adviceList = planStaffingAdvice(staffingState, {
-				now, inTurn, capacity, remainingSlots: hostCapacity.remainingSlots,
-				humanId: projectRuntime.service.humanId(), wait: (config.staffingAdviceMinutes ?? 30) * 60_000,
-				onSuppressed: reviewDue ? (entry) => suppressed.push(entry) : undefined,
-			});
-			if (reviewDue) {
-				pmoStaffingReviewWindows.set(projectRuntime.id, reviewWindow);
-				try {
-					const review = staffingReview(staffingState, projectRuntime.ledger.events, {
-						...hostCapacity, now, intervalMs: reviewInterval, capacity,
-						inTurn, advice: adviceList, suppressed,
-					});
-					diag.append({ ev: 'pmo.staffing.review', projectId: projectRuntime.id, window: reviewWindow, ...review });
-				} catch (error) {
-					diag.append({ ev: 'pmo.staffing.review.fail', projectId: projectRuntime.id, message: error?.message ?? String(error) });
-				}
-			}
-			for (const advice of adviceList) {
+			for (const advice of inspectStaffing(projectRuntime)) {
 				const item = await projectRuntime.service.recordStaffingAdvice(projectRuntime.id, advice);
-				diag.append({ ev: 'pmo.advice', projectId: projectRuntime.id, role: advice.role, count: advice.count, title: advice.title, itemId: item?.id ?? null });
+				if (item) diag.append({ ev: 'pmo.advice', projectId: projectRuntime.id, role: advice.role, count: advice.count, title: advice.title, itemId: item.id });
 			}
 			if (active.length > 0) {
 				// Prune per-task clock entries whose task left the active set, so
