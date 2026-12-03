@@ -14,15 +14,17 @@ import { homedir, tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import z from '@deepseek-ai/schemastery';
 import { ProjectRuntime } from './lib/host/project-runtime.js';
 import { ProjectRegistry } from './lib/host/project-registry.js';
 import { resolveDefaultWorkspace } from './lib/host/default-workspace.js';
-import { hostPlatform, workspaceExample } from './lib/host/workspace-path.js';
+import { hostPlatform, requireWorkspaceDirectory, workspaceExample } from './lib/host/workspace-path.js';
+import { sessionTeamCommand } from './lib/host/session-team-command.js';
 import { migrateLegacyNamespace, resolveProfile } from './lib/ledger/namespace.js';
 import { ids } from './lib/domain/ids.js';
+import { ERRORS, fail } from './lib/domain/errors.js';
 import { MemberRuntime, validatePermissionProfile } from './lib/runtime/member-runtime.js';
 import { ensureHostAgent } from './lib/runtime/host-agent.js';
 import { activationSpec } from './lib/runtime/activation-spec.js';
@@ -61,7 +63,7 @@ import { buildModelCatalog, buildModelEfforts } from './lib/host/model-catalog.j
 import { createTeamTool } from './lib/host/member-tools.js';
 import { canDeliverWake, describeTaskContext, describeWake, planWakes } from './lib/host/waker.js';
 import { describeCauseChain } from './lib/runtime/error-chain.js';
-import { capacityLimit, classifyWakeFailure, deferredWakeKind, isCapacityError, isMalformedTurnError } from './lib/runtime/wake-failure.js';
+import { classifyWakeFailure, deferredWakeKind, isCapacityError, isMalformedTurnError, observeTreeCapacity } from './lib/runtime/wake-failure.js';
 import { createDeferredWakes } from './lib/runtime/deferred-wakes.js';
 import { registerShellGuard } from './lib/runtime/shell-guard.js';
 import { registerOneShotToolGuard, registerStopGuard } from './lib/runtime/stop-guard.js';
@@ -180,9 +182,25 @@ async function memberHostSkillReferences(names, ownedRoots, summaries) {
 
 /** 新项目用哪个团队：新建时选的优先，其次插件设置 `teamPreset`，最后内置默认团队。 */
 function teamPresetFor(config, diag, chosen = '') {
-	const preset = resolveTeam(talentCatalog(diag), chosen || config?.teamPreset || DEFAULT_TEAM, { diag });
+	const catalog = talentCatalog(diag);
+	if (chosen !== '') {
+		const entry = listTeams(catalog).find((team) => team.id === chosen);
+		if (entry === undefined) fail(ERRORS.INVALID_ARGUMENT, `团队不存在：${chosen}`, { status: 400 });
+		if (entry.broken) fail(ERRORS.INVALID_ARGUMENT, `团队「${entry.name}」引用了不存在的人才，先修好再用`, { status: 400 });
+	}
+	const preset = resolveTeam(catalog, chosen || config?.teamPreset || DEFAULT_TEAM, { diag });
 	diag?.append?.({ ev: 'catalog.team', name: preset.id, source: preset.source, dir: preset.dir, members: preset.team.members.length });
 	return preset;
+}
+
+function projectInput(payload) {
+	const name = typeof payload?.name === 'string' ? payload.name.trim() : '';
+	const goal = typeof payload?.goal === 'string' ? payload.goal.trim() : '';
+	const workspacePath = typeof payload?.workspacePath === 'string' ? payload.workspacePath.trim() : '';
+	if (name === '') fail(ERRORS.INVALID_ARGUMENT, 'project name is required', { status: 400 });
+	if (workspacePath === '') fail(ERRORS.INVALID_ARGUMENT, '工作目录是必填项：请选择一个已存在的目录', { status: 400 });
+	requireWorkspaceDirectory(workspacePath, 400);
+	return { name, goal, workspacePath };
 }
 
 /**
@@ -947,6 +965,16 @@ export function apply(ctx, config = {}) {
 				await deliverWakePlans(runtime, [plan], { retry: true });
 			},
 		});
+		const offSubagentEnd = typeof ctx.on === 'function'
+			? ctx.on('subagent/end', (info) => {
+				if (typeof info?.parentSessionId !== 'string') return;
+				try {
+					const parent = serviceOf(ctx, 'agents')?.get?.(info.parentSessionId);
+					const subagents = serviceOf(ctx, 'subagents');
+					if (parent) deferredWakes.capacityReleased(subagents?.rootOf?.(parent));
+				} catch { /* the durable creator may have exited; the queued retry retains its timer */ }
+			})
+			: () => {};
 			// provider 探测状态去重：能力缺失/确认无 provider 只各记一次，避免每轮刷日志。
 			let lastProviderState = '';
 		// PMO tick 是 fire-and-forget：慢 tick（模型/IO）会被下一分钟的定时器再入，
@@ -978,12 +1006,8 @@ export function apply(ctx, config = {}) {
 		// 空闲必派的节流状态（按项目）：上次叫的时间、局面签名、同一局面重复次数（planIdleStaffing）。
 		const pmoLastStaffing = new Map();
 		const pmoStaffingReviewWindows = new Map();
-		// 宿主同时在跑的子智能体上限：默认 8，见到容量报错就以报错里的数字为准（加人建议的排队提示用）。
-		let observedHostCapacity = null;
-		const noteHostCapacity = (error) => {
-			const limit = capacityLimit(error);
-			if (limit !== null) observedHostCapacity = limit;
-		};
+		// DSH 的 ActivationPool 按根 Agent 分配，已观察的上限随当前项目树而变。
+		const treeCapacity = observeTreeCapacity();
 		const pmoLastEscalate = new Map();
 		const pmoLastReview = new Map();
 		let pmoTimer = null;
@@ -1216,9 +1240,9 @@ export function apply(ctx, config = {}) {
 					// - 超过宿主并发上限（默认 8）：宿主不排队直接拒绝，团队多出来的人由插件排队。
 					const deferMember = projectRuntime.service.state.members?.[plan.memberId];
 					const deferKind = deferredWakeKind(error);
-					noteHostCapacity(error);
+					treeCapacity.record(parentInfo.agent, error);
 					if (deferKind !== null && (deferKind !== 'stale-tree' || typeof deferMember?.sessionId === 'string')
-						&& deferredWakes.defer({ kind: deferKind, sessionId: deferMember?.sessionId ?? null, projectId: projectRuntime.id, memberId: plan.memberId, plan, retry })) {
+						&& deferredWakes.defer({ kind: deferKind, sessionId: deferMember?.sessionId ?? null, root: parentInfo.agent, projectId: projectRuntime.id, memberId: plan.memberId, plan, retry })) {
 						continue;
 					}
 					const causeChain = describeCauseChain(error);
@@ -1486,6 +1510,7 @@ export function apply(ctx, config = {}) {
 			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
 			const suppressed = [];
 			const inTurn = (id) => turnsInFlight.has(id);
+			const observedHostCapacity = treeCapacity.get(hosts.get(projectRuntime.id)?.agent);
 			const capacity = observedHostCapacity ?? HOST_SUBAGENT_LIMIT;
 			const adviceList = planStaffingAdvice(staffingState, {
 				now, inTurn, capacity,
@@ -2294,6 +2319,7 @@ export function apply(ctx, config = {}) {
 				diag?.append({ ev: 'activate.reject', projectId: projectRuntime.id, memberId: member.id, code: 'E_RUNTIME_UNAVAILABLE', detail: 'no provider' });
 				return { error: { code: 'E_RUNTIME_UNAVAILABLE', message: 'no subagent provider is registered' }, status: 503 };
 			}
+			let capacityRoot;
 			try {
 				const selection = serviceOf(ctx, 'agentDefaultModel')?.currentSelection?.();
 				const activationMember = member.config?.provider && member.config?.model
@@ -2310,6 +2336,7 @@ export function apply(ctx, config = {}) {
 					return { error: { code: 'E_RUNTIME_UNAVAILABLE', message: 'no member or default provider/model is configured' }, status: 503 };
 				}
 				const parentInfo = await ensureParent(projectRuntime);
+				capacityRoot = parentInfo.agent;
 				const runtime = new MemberRuntime({
 					subagents,
 					sessions,
@@ -2387,7 +2414,7 @@ export function apply(ctx, config = {}) {
 				// 超过宿主并发上限：不是成员失败——记 failed 会让 waker 再也不叫它（团队超过 8 人时第 9 位
 				// 首次激活就会被永久搁置）。保持原状态，唤醒路径会把它排进 deferredWakes 的 capacity 队列。
 				if (isCapacityError(error)) {
-					noteHostCapacity(error);
+					treeCapacity.record(capacityRoot, error);
 					diag.append({ ev: 'member.activate.capacity', memberId: member.id, projectId: projectRuntime.id, message: error?.message ?? String(error) });
 				} else if (currentStatus !== 'retired') {
 					try {
@@ -2503,31 +2530,41 @@ export function apply(ctx, config = {}) {
 		};
 
 		const blueprintCreations = new Map();
-		async function activateProject(nextProjectId, projectName, projectGoal, workspacePath = '', team = '', blueprint = null) {
+		const projectActivations = new Set();
+		function activateProject(projectId, input) {
+			const activation = activateProjectRuntime(projectId, input);
+			const settled = () => projectActivations.delete(activation);
+			projectActivations.add(activation);
+			activation.then(settled, settled);
+			return activation;
+		}
+		async function activateProjectRuntime(nextProjectId, { name, goal, workspacePath = '', teamPreset = null, blueprint = null, pmoAuto = true }) {
 			await ready;
-			if (booted === null) throw new Error('team ledger is unavailable');
+			if (disposed || booted === null) throw new Error('team ledger is unavailable');
 			let next = projectRuntime(nextProjectId);
 			if (next === null) {
 				next = await ProjectRuntime.open({
 					rootDir: booted.dataDir,
 					projectId: nextProjectId,
-					projectName,
-					projectGoal,
+					projectName: name,
+					projectGoal: goal,
 					workspacePath,
 					diag,
 					pmoMaxRounds: config.pmoMaxRounds,
-					teamPreset: blueprint ? null : teamPresetFor(config, diag, team),
+					teamPreset: blueprint ? null : teamPreset ?? teamPresetFor(config, diag),
 					blueprint,
+					pmoAuto,
 				});
 				// 账本和两个岗位先落地，重启时才不会把半写的蓝图项目播种成预设团队。
 				try {
-					booted.registry.add({ id: nextProjectId, name: projectName, goal: projectGoal, workspacePath });
+					booted.registry.add({ id: nextProjectId, name, goal, workspacePath });
 				} catch (error) {
-					next.close();
+					await next.close();
 					throw error;
 				}
 				booted.runtimes.set(nextProjectId, next);
-				attachRuntime(next);
+				if (!disposed) attachRuntime(next);
+				diag.append({ ev: 'project.create', id: nextProjectId, team: teamPreset?.id ?? null });
 			}
 			booted.registry.setActive(nextProjectId);
 			booted = {
@@ -2537,9 +2574,25 @@ export function apply(ctx, config = {}) {
 				ledger: next.ledger,
 				service: next.service,
 			};
-			broadcast(undefined, next);
+			if (!disposed) broadcast(undefined, next);
 			return next;
 		}
+		const nativeTeamCommand = sessionTeamCommand({
+			prepare: (input) => ({ ...projectInput(input), teamPreset: teamPresetFor(config, diag, input.team) }),
+			create: async (id, input) => (await activateProject(id, { ...input, pmoAuto: false })).service.state.projects[id],
+			diag,
+		});
+		const registerSessionCommand = (scoped) => {
+			const registry = serviceOf(scoped, 'commands');
+			if (typeof registry?.register !== 'function') return () => {};
+			const unregister = registry.register(nativeTeamCommand);
+			diag.append({ ev: 'session.team.command.registered' });
+			return unregister;
+		};
+		const commandScope = typeof ctx.inject === 'function'
+			? ctx.inject(['commands'], (scoped) => scoped.effect(() => registerSessionCommand(scoped), 'ai-team: session command'))
+			: null;
+		const disposeSessionCommand = commandScope === null ? registerSessionCommand(ctx) : () => commandScope.dispose();
 
 		const dispose = webServer.register({
 			kind: 'prefix',
@@ -3352,28 +3405,9 @@ export function apply(ctx, config = {}) {
 							return send(res, distilled);
 						}
 						if (body.type === 'project.create' || body.type === 'project.blueprint.preview') {
-							const name = typeof body.payload?.name === 'string' ? body.payload.name.trim() : '';
-							const goal = typeof body.payload?.goal === 'string' ? body.payload.goal.trim() : '';
-							const workspacePath = typeof body.payload?.workspacePath === 'string' ? body.payload.workspacePath.trim() : '';
+							const input = projectInput(body.payload);
+							const { name, goal, workspacePath } = input;
 							const preview = body.type === 'project.blueprint.preview';
-							if (name === '') return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: 'project name is required' } }, 400);
-							// 每个项目都必须指定工作目录：先在这里挡，别把一行没有目录的
-							// registry 记录写进去（service 也会再校验一次）。
-							if (workspacePath === '') {
-								return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: '工作目录是必填项：请选择一个已存在的目录' } }, 400);
-							}
-							// 工作目录可空（稍后设置）：讨论与建卡不受限；成员激活在
-							// activateMember 处 fail-closed，绝不落到宿主默认目录执行。
-							// 但给了就必须真实存在：非法路径若先写进 registry，boot 会在
-							// 该项上抛出，导致整个插件起不来（所有路由 503），只能手工改
-							// projects.json 才能恢复。
-							if (workspacePath !== '') {
-								let stat = null;
-								try { stat = statSync(workspacePath); } catch { stat = null; }
-								if (stat === null || (typeof stat.isDirectory === 'function' && stat.isDirectory() !== true)) {
-									return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: `工作目录不存在或不是目录：${workspacePath}` } }, 400);
-								}
-							}
 							const blueprint = preview || body.payload?.blueprint !== undefined ? buildTeamBlueprint({ ...body.payload?.blueprint, goal }) : null;
 							if (blueprint) {
 								const id = preview ? ids.project() : body.payload?.blueprintId;
@@ -3397,23 +3431,16 @@ export function apply(ctx, config = {}) {
 								let pending = blueprintCreations.get(id);
 								if (pending && pending.fingerprint !== fingerprint) return send(res, { error: { code: 'E_CONFLICT', message: '这个蓝图正在创建' } }, 409);
 								if (!pending) {
-									const runtimePromise = activateProject(id, name, goal, workspacePath, '', blueprint).finally(() => blueprintCreations.delete(id));
+									const runtimePromise = activateProject(id, { ...input, blueprint }).finally(() => blueprintCreations.delete(id));
 									pending = { fingerprint, runtimePromise };
 									blueprintCreations.set(id, pending);
 								}
 								const next = await pending.runtimePromise;
 								return send(res, { ok: true, project: next.service.state.projects[id] });
 							}
-							// 新建时选的团队：必须在目录里且引用的人才都在（否则种成员会悄悄退回默认团队）。
 							const team = typeof body.payload?.team === 'string' ? body.payload.team.trim() : '';
-							if (team !== '') {
-								const chosen = listTeams(talentCatalog(diag)).find((entry) => entry.id === team);
-								if (chosen === undefined) return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: `团队不存在：${team}` } }, 400);
-								if (chosen.broken) return send(res, { error: { code: 'E_INVALID_ARGUMENT', message: `团队「${chosen.name}」引用了不存在的人才，先修好再用` } }, 400);
-							}
 							const id = ids.project();
-							const next = await activateProject(id, name, goal, workspacePath, team);
-							diag?.append({ ev: 'project.create', id, team: team || null });
+							const next = await activateProject(id, { ...input, teamPreset: teamPresetFor(config, diag, team) });
 							return send(res, { ok: true, project: next.service.state.projects[id] ?? { id, name } });
 						}
 						if (body.type === 'project.blueprint.start' && runtime.service.state.projects?.[runtime.id]?.blueprint && !blueprintGuardReady) {
@@ -3427,7 +3454,7 @@ export function apply(ctx, config = {}) {
 							const record = booted.registry.list().find((project) => project.id === target);
 							// 透传 workspacePath：否则账本里的 project/created 会把工作目录写成空，
 							// 之后该项目的成员激活永远 E_WORKSPACE_REQUIRED。
-							const next = await activateProject(target, record?.name, record?.goal, record?.workspacePath);
+							const next = await activateProject(target, record);
 							return send(res, { ok: true, project: next.service.state.projects[target] ?? record });
 						}
 						if (body.type === 'member.activate') {
@@ -3575,7 +3602,7 @@ export function apply(ctx, config = {}) {
 									const fallback = booted.registry.list().find((project) => project.id === fallbackId);
 									if (fallback !== undefined && fallback.id !== runtime.id) {
 										try {
-											await activateProject(fallback.id, fallback.name, fallback.goal, fallback.workspacePath);
+											await activateProject(fallback.id, fallback);
 											diag.append({ ev: 'project.archive.reactivated', from: runtime.id, to: fallback.id });
 										} catch (error) {
 											diag.append({ ev: 'project.archive.reactivate.fail', from: runtime.id, to: fallback.id, message: error?.message ?? String(error) });
@@ -3628,9 +3655,10 @@ export function apply(ctx, config = {}) {
 			try { teamDiscipline.dispose(); } catch { /* already disposed */ }
 			try { deferredWakes.dispose(); } catch { /* already disposed */ }
 			hostSessionGate.dispose();
-			// 在途的 boot 也算本组合的资源：等它落定（落定时见 disposed 会自行关账本），
-			// 否则下一组合抢在关锁之前打开同一账本。
-			const cleanup = [ready.then(() => undefined, () => undefined)];
+			// 先收完已确认的项目创建，再关闭它们可能刚打开的账本。
+			const closeRuntimes = Promise.allSettled([ready, ...projectActivations]).then(() =>
+				Promise.allSettled([...(booted?.runtimes?.values() ?? [])].map(async (runtime) => runtime.close())));
+			const cleanup = [closeRuntimes, Promise.resolve().then(disposeSessionCommand)];
 			for (const client of sseClients) {
 				try { client.res.end(); } catch { /* socket already gone */ }
 			}
@@ -3659,13 +3687,9 @@ export function apply(ctx, config = {}) {
 			offRequestError();
 			offSessionEvent();
 			offAgentCreated();
+			offSubagentEnd();
 			disposeTool();
 			dispose();
-			for (const runtime of booted?.runtimes?.values() ?? []) {
-				cleanup.push(Promise.resolve().then(async () => {
-					try { await runtime.close(); } catch { /* ledger already closed */ }
-				}));
-			}
 			return Promise.allSettled(cleanup).then(() => undefined);
 		};
 	}, 'ai-team: workbench routes');

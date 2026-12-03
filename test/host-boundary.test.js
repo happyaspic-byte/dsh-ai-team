@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { apply } from '../index.js';
+import { ProjectRuntime } from '../lib/host/project-runtime.js';
 
 // 宿主边界上的两处缺陷（2026-11-15 代码审视）：
 //   1. HTTP 路由不过 Connection 信任栅栏——任何网页都能跨站以 Human 身份发命令；
 //   2. boot 落定前被卸载——账本锁残留，同进程下一次组合永久 E_LOCKED。
 
-function makeCtx({ connection = { requestRejection: () => undefined } } = {}) {
+function makeCtx({ connection = { requestRejection: () => undefined }, commands } = {}) {
 	const routes = [];
 	let disposer = null;
 	const ctx = {
@@ -18,6 +19,7 @@ function makeCtx({ connection = { requestRejection: () => undefined } } = {}) {
 		on() { return () => {}; },
 		get(id) {
 			if (id === 'connection') return connection ?? undefined;
+			if (id === 'commands') return commands;
 			if (id === 'webServer') return { register(route) { routes.push(route); return () => {}; } };
 			if (id === 'permissionPresets') {
 				return {
@@ -67,7 +69,7 @@ async function withHome(fn) {
 	process.env.DSH_HOME = root;
 	process.env.DSH_PROFILE = 'test';
 	try {
-		await fn();
+		await fn(root);
 	} finally {
 		if (previousHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previousHome;
 		if (previousProfile === undefined) delete process.env.DSH_PROFILE; else process.env.DSH_PROFILE = previousProfile;
@@ -75,6 +77,72 @@ async function withHome(fn) {
 		await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 	}
 }
+
+test('a native user command confirms one team in its own workspace without starting PMO', async () => {
+	await withHome(async (root) => {
+		const workspace = join(root, '会话工作目录');
+		const otherWorkspace = join(root, '另一工作目录');
+		await Promise.all([mkdir(workspace), mkdir(otherWorkspace)]);
+		let command;
+		const host = makeCtx({ commands: { register(spec) { command = spec; return () => { command = undefined; }; } } });
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			assert.equal(command?.name, 'ai-team');
+			const appState = async () => (await call(host.routes[0], 'GET', '/ai-team/api/bootstrap')).body;
+			const before = await appState();
+			const session = { id: 's-own', header: { cwd: workspace } };
+			const invoke = (rawInput, current = session, signal = new AbortController().signal) =>
+				command.handler({ agent: { session: current }, rawInput, signal });
+			assert.equal((await invoke('建队 --team missing 整理文档')).kind, 'error');
+			assert.equal((await invoke('建队 整理文档', { id: 's-empty', header: {} })).kind, 'error');
+			const first = await invoke('建队 --team docs 整理接口文档');
+			assert.equal(first.kind, 'success');
+			assert.match(first.text, /文档团队/);
+			const cancelled = /确认 (prj_[0-9A-Z]+)/.exec(first.text)[1];
+			assert.equal((await invoke(`确认 ${cancelled}`, { id: 's-other', header: { cwd: workspace } })).kind, 'error');
+			session.header.cwd = otherWorkspace;
+			assert.equal((await invoke(`确认 ${cancelled}`)).kind, 'error');
+			session.header.cwd = workspace;
+			assert.equal((await invoke(`取消 ${cancelled}`)).kind, 'success');
+			assert.equal((await invoke(`确认 ${cancelled}`)).kind, 'error');
+			assert.deepEqual((await appState()).projects, before.projects);
+			const draft = await invoke('建队 --team docs 整理接口文档');
+			const id = /确认 (prj_[0-9A-Z]+)/.exec(draft.text)[1];
+			const aborted = AbortSignal.abort();
+			assert.equal((await invoke(`确认 ${id}`, session, aborted)).kind, 'error');
+			assert.deepEqual((await appState()).projects, before.projects);
+			const results = await Promise.all([invoke(`确认 ${id}`), invoke(`确认 ${id}`)]);
+			assert.deepEqual(results, [results[0], results[0]]);
+			assert.equal(results[0].kind, 'success');
+			assert.deepEqual(await invoke(`确认 ${id}`), results[0]);
+			const after = await appState();
+			assert.equal(after.projects.length, before.projects.length + 1);
+			assert.equal(after.project.id, id);
+			assert.equal(after.project.workspacePath.replaceAll('\\', '/'), workspace.replaceAll('\\', '/'));
+			assert.equal(after.project.pmoAuto, false);
+			assert.deepEqual(after.tasks, []);
+		} finally {
+			await host.dispose();
+			assert.equal(command, undefined);
+		}
+	});
+});
+
+test('failed project creation releases the ledger so the same project ID can retry', async () => {
+	await withHome(async (root) => {
+		const projectId = 'prj_retry_seed';
+		const missingWorkspace = join(root, 'not-created');
+		const input = { rootDir: root, projectId, projectName: '重试建队', pmoAuto: false };
+		await assert.rejects(ProjectRuntime.open({ ...input, workspacePath: missingWorkspace }), { code: 'E_INVALID_ARGUMENT' });
+		const runtime = await ProjectRuntime.open({ ...input, workspacePath: root });
+		try {
+			assert.equal(runtime.service.state.projects[projectId].pmoAuto, false);
+			assert.equal(runtime.ledger.events.filter(({ type }) => type === 'project/created').length, 1);
+		} finally {
+			runtime.close();
+		}
+	});
+});
 
 test('every route passes the connection trust fence; a rejected request changes nothing', async () => {
 	await withHome(async () => {
