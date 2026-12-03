@@ -59,7 +59,7 @@ import { createMemberPermissionGuard } from './lib/host/permission-guard.js';
 import { installFaultAdapter } from './lib/host/fault-adapter.js';
 import { buildModelCatalog, buildModelEfforts } from './lib/host/model-catalog.js';
 import { createTeamTool } from './lib/host/member-tools.js';
-import { describeTaskContext, describeWake, planWakes } from './lib/host/waker.js';
+import { canDeliverWake, describeTaskContext, describeWake, planWakes } from './lib/host/waker.js';
 import { describeCauseChain } from './lib/runtime/error-chain.js';
 import { capacityLimit, classifyWakeFailure, deferredWakeKind, isCapacityError, isMalformedTurnError } from './lib/runtime/wake-failure.js';
 import { createDeferredWakes } from './lib/runtime/deferred-wakes.js';
@@ -1094,6 +1094,8 @@ export function apply(ctx, config = {}) {
 		 * @param {{ seq?: number|null, retry?: boolean }} options retry：这是 deferredWakes 的补投
 		 */
 		const deliverWakePlans = async (projectRuntime, plans, { seq = null, retry = false } = {}) => {
+			const readyPlans = plans.filter((plan) => canDeliverWake(projectRuntime.service.state, plan));
+			if (readyPlans.length === 0) return;
 			const subagents = serviceOf(ctx, 'subagents');
 			const sessions = serviceOf(ctx, 'sessions');
 			const permissionPresets = serviceOf(ctx, 'permissionPresets');
@@ -1119,8 +1121,8 @@ export function apply(ctx, config = {}) {
 			const wakePrompt = async (plan, member, options = {}) => describeWake(plan, projectRuntime.service.state, options);
 			// #65：Human 消息里的图片/文件随唤醒一起交给成员会话（文字块 + 附件块）。
 			const wakeContent = async (plan, member, options = {}) => messageContent(await wakePrompt(plan, member, options), plan.attachments);
-			for (const plan of plans) {
-				if (wakeKeys.has(plan.key)) continue;
+			for (const plan of readyPlans) {
+				if (wakeKeys.has(plan.key) || !canDeliverWake(projectRuntime.service.state, plan)) continue;
 				let member = projectRuntime.service.state.members?.[plan.memberId];
 				if (member === undefined) continue;
 				// 无工作目录的项目不 wake（与 activate 的 fail-closed 同一不变量）：
@@ -1442,8 +1444,11 @@ export function apply(ctx, config = {}) {
 			// 吞掉，60s tick 兜底。判定（实时回合、每卡上限）在 planDispatch（lib/host/pmo.js）。
 			for (const task of active) {
 				const last = pmoLastDispatch.get(task.id);
-				if (planDispatch(task, state, { inTurn: (id) => turnsInFlight.has(id), last, now }) === null) continue;
-				pmoLastDispatch.set(task.id, { at: now, count: (last?.count ?? 0) + 1 });
+				const current = projectRuntime.service.state;
+				const memberId = planDispatch(current.tasks?.[task.id], current, { inTurn: (id) => turnsInFlight.has(id), last, now });
+				if (memberId === null) continue;
+				const count = last?.memberId === memberId ? last.count + 1 : 1;
+				pmoLastDispatch.set(task.id, { at: now, count, memberId });
 				await wakeFromResult(projectRuntime, {
 					event: { type: 'pmo/dispatch', payload: { taskId: task.id, bucket: Math.floor(now / 60_000) } },
 				}, {});
@@ -2538,18 +2543,21 @@ export function apply(ctx, config = {}) {
 			path: '/ai-team',
 			handler: async (req, res) => {
 				try {
-					// 信任栅栏：webServer 承载层不做认证与 Host/Origin 校验，路由各自过 Connection 的
-					// 栅栏（宿主 open-in-app / inspector 同一做法）。缺了它，任何网页都能以 Human 身份
-					// 跨站 POST 命令（实测桌面版：Origin: https://evil.example 的 text/plain POST 直达处理器）。
-					// 栅栏缺失即拒绝，不静默放行。
+					// 0.2.2 使用 requestRejection；0.2.3 的 admit 同时验证来源与会话。
+					// isTrustedRequest 只检查来源，不能作为认证栅栏。
 					const connection = serviceOf(ctx, 'connection');
-					if (typeof connection?.requestRejection !== 'function') {
-						return send(res, { error: { code: 'E_TRUST_FENCE_UNAVAILABLE', message: 'connection service is unavailable' } }, 503);
+					let rejection = 503;
+					if (typeof connection?.requestRejection === 'function') {
+						rejection = connection.requestRejection(req);
+					} else if (typeof connection?.admit === 'function') {
+						const admission = await connection.admit(req);
+						rejection = admission?.rejection ?? (admission?.peer ? undefined : 503);
 					}
-					const rejection = connection.requestRejection(req);
 					if (rejection !== undefined) {
-						diag.append({ ev: 'http.rejected.fail', status: rejection, method: req.method, path: String(req.url ?? '').split('?')[0], origin: req.headers?.origin ?? null });
-						return send(res, { error: { code: rejection === 401 ? 'E_UNAUTHENTICATED' : 'E_FORBIDDEN', message: 'request rejected by the connection trust fence' } }, rejection);
+						const status = rejection === 401 || rejection === 403 ? rejection : 503;
+						diag.append({ ev: 'http.rejected.fail', status, method: req.method, path: String(req.url ?? '').split('?')[0], origin: req.headers?.origin ?? null });
+						if (status === 503) return send(res, { error: { code: 'E_TRUST_FENCE_UNAVAILABLE', message: 'connection service is unavailable' } }, status);
+						return send(res, { error: { code: status === 401 ? 'E_UNAUTHENTICATED' : 'E_FORBIDDEN', message: 'request rejected by the connection trust fence' } }, status);
 					}
 					const url = new URL(req.url, 'http://local');
 					await ready;

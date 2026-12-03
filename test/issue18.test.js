@@ -30,10 +30,11 @@ test('pending re-dispatch judges busy by the live turn, not the ledger projectio
 	assert.equal(planDispatch({ ...pending, tombstone: true }, state, { inTurn: idle, now }), null);
 });
 
-test('re-dispatch is bounded: at most once a minute and PMO_DISPATCH_LIMIT times per card', () => {
-	assert.equal(planDispatch(pending, state, { inTurn: idle, now, last: { at: now - 30_000, count: 1 } }), null, 'within the minute');
-	assert.equal(planDispatch(pending, state, { inTurn: idle, now, last: { at: now - MINUTE, count: PMO_DISPATCH_LIMIT - 1 } }), 'maker');
-	assert.equal(planDispatch(pending, state, { inTurn: idle, now, last: { at: 0, count: PMO_DISPATCH_LIMIT } }), null, 'cap reached: stall/escalate take over');
+test('re-dispatch uses a one-minute initial cooldown and a per-recipient limit', () => {
+	const last = { at: now - 30_000, count: 1, memberId: 'maker' };
+	assert.equal(planDispatch(pending, state, { inTurn: idle, now, last }), null, 'within the minute');
+	assert.equal(planDispatch(pending, state, { inTurn: idle, now: last.at + MINUTE, last }), 'maker');
+	assert.equal(planDispatch(pending, state, { inTurn: idle, now, last: { ...last, at: 0, count: PMO_DISPATCH_LIMIT } }), null, 'cap reached: stall/escalate take over');
 });
 
 test('a card awaiting acceptance is nudged for review whether or not it requires QA', () => {

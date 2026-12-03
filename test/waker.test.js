@@ -25,7 +25,11 @@ test('task creation wakes the Agent owner but not Human or retired', () => {
 });
 
 test('assignment and submission wake the responsible Agent', () => {
-	const assigned = planWakes(state, { event: { type: 'task/assigned', seq: 4, payload: { taskId: 't1', assigneeId: 'a2' } } }, {});
+	const assignedState = {
+		...state,
+		tasks: { ...state.tasks, t1: { ...state.tasks.t1, assigneeId: 'a2' }, t2: { ...state.tasks.t2, status: 'done' } },
+	};
+	const assigned = planWakes(assignedState, { event: { type: 'task/assigned', seq: 4, payload: { taskId: 't1', assigneeId: 'a2' } } }, {});
 	assert.deepEqual(assigned.map((item) => [item.memberId, item.reason]), [['a2', 'task_assigned']]);
 	const submitted = planWakes(state, { event: { type: 'task/submitted', seq: 5, payload: { taskId: 't2' } } }, {});
 	// a1 是主理人：只调度、不看产出，提交后不叫它验收；队里没有别的合格验收人就留给 Human。

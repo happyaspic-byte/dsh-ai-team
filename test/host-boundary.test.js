@@ -10,15 +10,14 @@ import { apply } from '../index.js';
 //   1. HTTP 路由不过 Connection 信任栅栏——任何网页都能跨站以 Human 身份发命令；
 //   2. boot 落定前被卸载——账本锁残留，同进程下一次组合永久 E_LOCKED。
 
-/** connection：null = 不提供该服务；否则 { rejection } 为 requestRejection 的返回值。 */
-function makeCtx({ connection = { rejection: undefined } } = {}) {
+function makeCtx({ connection = { requestRejection: () => undefined } } = {}) {
 	const routes = [];
 	let disposer = null;
 	const ctx = {
 		effect(fn) { disposer = fn(); },
 		on() { return () => {}; },
 		get(id) {
-			if (id === 'connection') return connection === null ? undefined : { requestRejection: () => connection.rejection };
+			if (id === 'connection') return connection ?? undefined;
 			if (id === 'webServer') return { register(route) { routes.push(route); return () => {}; } };
 			if (id === 'permissionPresets') {
 				return {
@@ -88,7 +87,7 @@ test('every route passes the connection trust fence; a rejected request changes 
 		await trusted.dispose();
 
 		for (const rejection of [401, 403]) {
-			const fenced = makeCtx({ connection: { rejection } });
+			const fenced = makeCtx({ connection: { requestRejection: () => rejection } });
 			apply(fenced.ctx);
 			const read = await call(fenced.routes[0], 'GET', '/ai-team/api/bootstrap');
 			assert.equal(read.status, rejection, 'reads are fenced too (DNS rebinding reads the board)');
@@ -111,6 +110,42 @@ test('every route passes the connection trust fence; a rejected request changes 
 		apply(after.ctx);
 		const check = await call(after.routes[0], 'GET', '/ai-team/api/health');
 		assert.equal(check.body.ledger.events, events, 'no rejected command reached the ledger');
+		await after.dispose();
+	});
+});
+
+test('DSH 0.2.3 admission requires a Peer and preserves authentication and trust rejections (#122)', async () => {
+	await withHome(async () => {
+		const admitted = makeCtx({ connection: { admit: () => ({ peer: {} }) } });
+		apply(admitted.ctx);
+		const before = await call(admitted.routes[0], 'GET', '/ai-team/api/health');
+		assert.equal(before.status, 200, JSON.stringify(before.body));
+		const { projectId, ledger } = before.body;
+		await admitted.dispose();
+
+		const cases = [
+			[{ admit: () => ({ rejection: 401 }) }, 401, 'E_UNAUTHENTICATED'],
+			[{ admit: () => ({ rejection: 403 }) }, 403, 'E_FORBIDDEN'],
+			[{ admit: () => ({ rejection: 503 }) }, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
+			[{ admit: () => ({}) }, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
+			[{ isTrustedRequest: () => true }, 503, 'E_TRUST_FENCE_UNAVAILABLE'],
+		];
+		for (const [connection, status, code] of cases) {
+			const fenced = makeCtx({ connection });
+			apply(fenced.ctx);
+			const read = await call(fenced.routes[0], 'GET', '/ai-team/api/bootstrap');
+			assert.equal(read.status, status);
+			assert.equal(read.body.error.code, code);
+			const write = await call(fenced.routes[0], 'POST', `/ai-team/api/projects/${projectId}/commands`, {
+				type: 'stream.post', payload: { projectId, body: 'should not reach the ledger' },
+			});
+			assert.equal(write.status, status);
+			assert.equal(write.body.error.code, code);
+			await fenced.dispose();
+		}
+		const after = makeCtx();
+		apply(after.ctx);
+		assert.equal((await call(after.routes[0], 'GET', '/ai-team/api/health')).body.ledger.events, ledger.events);
 		await after.dispose();
 	});
 });
@@ -148,7 +183,7 @@ test('GHSA-rw5w-8w2v-8rc5: every registered route and every API path in index.js
 	await withHome(async () => {
 		for (const rejection of [401, 403]) {
 			let asked = 0;
-			const fenced = makeCtx({ connection: { get rejection() { asked += 1; return rejection; } } });
+			const fenced = makeCtx({ connection: { requestRejection() { asked += 1; return rejection; } } });
 			apply(fenced.ctx);
 			assert.ok(fenced.routes.length >= 1);
 			for (const route of fenced.routes) {

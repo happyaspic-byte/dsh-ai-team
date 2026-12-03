@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planWakes } from '../lib/host/waker.js';
+import { planDispatch } from '../lib/host/pmo.js';
 
 const now = Date.now();
 
@@ -56,4 +57,35 @@ test('pmo/dispatch keys carry the bucket so a later minute can re-dispatch', () 
 	assert.equal(first[0].key, 'pmo_dispatch:t1:100:a1:');
 	assert.equal(second[0].key, 'pmo_dispatch:t1:101:a1:');
 	assert.notEqual(first[0].key, second[0].key, 'different minutes must produce distinct dedupe keys');
+});
+
+test('PMO preflight blocks infeasible claims and wakes the member when the blocker clears (#120)', () => {
+	for (const [attributes, other] of [
+		[{ blockedBy: ['t2'] }, { status: 'pending', assigneeId: null }],
+		[{}, { status: 'in_progress', assigneeId: 'a2' }],
+		[{}, { status: 'pending_acceptance', assigneeId: 'a2' }],
+		[{ writeScopes: ['src/kb/x.js'] }, { status: 'in_progress', assigneeId: 'a1', writeScopes: ['src/kb'] }],
+	]) {
+		const state = stateWith({ assigneeId: 'a2', ownerStatus: 'idle', assigneeStatus: 'idle' });
+		Object.assign(state.tasks.t1, attributes);
+		state.tasks.t2 = { id: 't2', ...other };
+		const options = { now, inTurn: () => false };
+		const assigned = { type: 'task/assigned', payload: { taskId: 't1', assigneeId: 'a2' } };
+		assert.equal(planDispatch(state.tasks.t1, state, options), null);
+		assert.deepEqual(planWakes(state, { event: dispatchEvent() }), []);
+		assert.deepEqual(planWakes(state, { event: assigned }), []);
+		state.tasks.t2.status = 'done';
+		assert.equal(planDispatch(state.tasks.t1, state, options), 'a2');
+		assert.equal(planWakes(state, { event: dispatchEvent() })[0].memberId, 'a2');
+		assert.equal(planWakes(state, { event: assigned })[0].memberId, 'a2');
+	}
+});
+
+test('repeated dispatch attempts back off for the same recipient and allow a new assignee', () => {
+	const state = stateWith({ assigneeId: 'a2', ownerStatus: 'idle', assigneeStatus: 'idle' });
+	const options = { now, inTurn: () => false, last: { at: now - 60_000, count: 2, memberId: 'a2' } };
+	assert.equal(planDispatch(state.tasks.t1, state, options), null);
+	assert.equal(planDispatch(state.tasks.t1, state, { ...options, now: now + 60_000 }), 'a2');
+	state.tasks.t1.assigneeId = 'a1';
+	assert.equal(planDispatch(state.tasks.t1, state, options), 'a1');
 });
