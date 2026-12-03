@@ -112,8 +112,22 @@ test('a native user command confirms one team in its own workspace without start
 			assert.match(ambiguous.text, /视频团队/);
 			assert.doesNotMatch(ambiguous.text, /确认用/);
 			assert.match((await invoke('建队 --recommend 推进工作')).text, /缺少明确的团队线索/);
-			const draft = await invoke('建队 --recommend 整理接口文档');
-			assert.match(draft.text, /匹配依据　文档/);
+			for (const size of ['6 个人', '六人', '６ 位成员']) {
+				const mismatch = await invoke(`建队 --recommend 整理接口文档，配 ${size}`);
+				assert.equal(mismatch.kind, 'error');
+				assert.match(mismatch.text, /目标要求 6 人，文档团队（docs）有 5 人/);
+				assert.doesNotMatch(mismatch.text, /确认用/);
+			}
+			assert.match((await invoke('建队 --team docs 整理接口文档，配十一人')).text, /目标要求 11 人/);
+			for (const size of ['0 人', '-2 人', '1.5 人', '九九人']) {
+				assert.match((await invoke(`建队 --team docs 整理接口文档，配 ${size}`)).text, /请填写正整数人数/);
+			}
+			const ordinaryGoal = await invoke('建队 --team docs 写一份关于怎么配 6 个人排班的文档');
+			assert.equal(ordinaryGoal.kind, 'success', ordinaryGoal.text);
+			assert.match(ordinaryGoal.text, /编制　5 人\n/);
+			const draft = await invoke('建队 --recommend 编写培训教材，配六人');
+			assert.match(draft.text, /匹配依据　教材/);
+			assert.match(draft.text, /编制　6 人（目标 6 人）/);
 			const id = /确认 (prj_[0-9A-Z]+)/.exec(draft.text)[1];
 			const aborted = AbortSignal.abort();
 			assert.equal((await invoke(`确认 ${id}`, session, aborted)).kind, 'error');
@@ -128,6 +142,7 @@ test('a native user command confirms one team in its own workspace without start
 			assert.equal(after.project.workspacePath.replaceAll('\\', '/'), workspace.replaceAll('\\', '/'));
 			assert.equal(after.project.pmoAuto, false);
 			assert.deepEqual(after.tasks, []);
+			assert.equal(after.members.filter(({ kind }) => kind === 'agent').length, 6);
 		} finally {
 			await host.dispose();
 			assert.equal(command, undefined);
@@ -169,6 +184,11 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.equal((await invoke(`增员 ${otherId} copywriter`)).kind, 'error');
 			assert.match((await invoke('人才 copywriter')).text, /妙笔/);
 			const before = await appState();
+			const multiple = await invoke('调整 给团队加一位妙笔并把校书的岗位改为文档协调');
+			assert.equal(multiple.kind, 'error');
+			assert.match(multiple.text, /一句话只能准备一项调整/);
+			assert.doesNotMatch(multiple.text, /确认用/);
+			assert.deepEqual((await appState()).members, before.members);
 			const hire = await previewId('调整 给团队加一位妙笔');
 			assert.equal((await invoke(`确认 ${hire}`, { id: 's-stranger', header: { cwd: workspace } })).kind, 'error');
 			assert.deepEqual((await appState()).members, before.members);
