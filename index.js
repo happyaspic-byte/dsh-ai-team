@@ -1403,7 +1403,8 @@ export function apply(ctx, config = {}) {
 			const now = Date.now();
 			const reviewInterval = (config.staffingReviewMinutes ?? 0) * 60_000;
 			const reviewWindow = diag.level === 'full' && reviewInterval > 0 ? Math.floor(now / reviewInterval) : null;
-			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
+			const previous = pmoStaffingReviewWindows.get(projectRuntime.id);
+			const reviewDue = reviewWindow !== null && (previous === undefined || reviewWindow > previous.window);
 			if (!pmoAuto && (!reviewDue || project.blueprint)) return [];
 			const suppressed = [];
 			const inTurn = (id) => turnsInFlight.has(id);
@@ -1415,15 +1416,22 @@ export function apply(ctx, config = {}) {
 				onSuppressed: reviewDue ? (entry) => suppressed.push(entry) : undefined,
 			});
 			if (reviewDue) {
-				pmoStaffingReviewWindows.set(projectRuntime.id, reviewWindow);
+				const sample = { window: reviewWindow };
 				try {
+					// 修复账本可能重用序号，只有原水位仍在这条哈希链上才能接续。
+					const validPrior = previous?.window === reviewWindow - 1 && previous.headSeq <= staffingState.lastSeq
+						&& projectRuntime.ledger.writer.hashAt(previous.headSeq) === previous.lastHash;
+					const prior = validPrior ? previous : null;
 					const review = staffingReview(staffingState, projectRuntime.ledger.events, {
-						...hostCapacity, now, intervalMs: reviewInterval, capacity,
+						...hostCapacity, now, intervalMs: reviewInterval, since: prior?.now, afterSeq: prior?.headSeq, capacity,
 						inTurn, advice: adviceList, suppressed,
 					});
 					diag.append({ ev: 'pmo.staffing.review', projectId: projectRuntime.id, window: reviewWindow, pmoAuto, ...review });
+					Object.assign(sample, { now, headSeq: review.headSeq, lastHash: staffingState.lastHash });
 				} catch (error) {
 					diag.append({ ev: 'pmo.staffing.review.fail', projectId: projectRuntime.id, message: error?.message ?? String(error) });
+				} finally {
+					pmoStaffingReviewWindows.set(projectRuntime.id, sample);
 				}
 			}
 			return pmoAuto ? adviceList : [];
