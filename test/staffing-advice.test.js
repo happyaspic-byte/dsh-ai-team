@@ -233,6 +233,12 @@ test('the advice lands in the Human inbox without questions, so it is never auto
 		assert.deepEqual(await service.autoAnswerDecisions(runtime.id), []);
 		assert.equal(service.state.inbox[item.id].state, 'unread');
 		assert.equal(planStaffingAdvice({ ...service.state, tasks: { t3: card('t3', 'pending', 0) } }, { now: Date.now(), inTurn: () => false, humanId: service.humanId() }).some((a) => a.role === 'developer'), false, '账本里的未读建议挡住重复');
+		const turningOff = service.dispatch({ type: 'project.pmo.update', projectId: runtime.id,
+			actor: { kind: 'human', memberId: service.humanId() }, payload: { pmoAuto: false } });
+		const queued = service.recordStaffingAdvice(runtime.id, { role: 'qa', count: 1, title: '建议补一名验收', reasons: ['测试'], taskIds: [] });
+		await turningOff;
+		assert.equal(await queued, null);
+		assert.deepEqual(Object.keys(service.state.inbox), [item.id]);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

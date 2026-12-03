@@ -4,7 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { apply } from '../index.js';
+import { diagFileName } from '../lib/diaglog.js';
 import { ProjectRegistry } from '../lib/host/project-registry.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
 import { ROSTER_BATCH_EVENT, TASK_BATCH_EVENT } from '../lib/ledger/fold.js';
@@ -277,6 +279,53 @@ test('a session kickoff previews one verifiable sample and retries a failed proj
 			assert.deepEqual([task.id, task.ownerId, task.assigneeId, task.qaRequired], [seeded[0].payload.taskId, 'mem_lead', 'mem_writer', true]);
 			assert.match(task.resultDefinition, /一小节文档样稿/);
 			assert.deepEqual(created(), seeded);
+		} finally {
+			await host.dispose();
+		}
+	});
+});
+
+test('opt-in staffing review samples pending work while PMO is off and keeps advice in diagnostics', async () => {
+	await withHome(async (root) => {
+		const projectId = 'prj_main';
+		const runtime = await ProjectRuntime.open({ rootDir: join(root, 'ai-team', 'test'), projectId, pmoAuto: false,
+			workspacePath: root, now: () => Date.now() - 3600_000 });
+		const actor = { kind: 'human', memberId: 'mem_human' };
+		const dispatch = (type, payload) => runtime.service.dispatch({ projectId, actor, type, payload });
+		let queued;
+		try {
+			await dispatch('member.leave', { memberId: 'mem_check' });
+			const { task } = await dispatch('task.create', { title: '核对样例来源', ownerId: actor.memberId,
+				resultDefinition: '说明每个样例出处', qaRequired: true, qaChecklist: ['出处可复核'] });
+			const { task: claimed } = await dispatch('task.claim', { taskId: task.id, expectedRevision: task.revision });
+			({ task: queued } = await dispatch('task.submit', { taskId: task.id, expectedRevision: claimed.revision, summary: '完成样例目录', evidence: ['本地目录'] }));
+		} finally {
+			runtime.close();
+		}
+		const diagLogDir = join(root, 'diagnostics');
+		const host = makeCtx();
+		apply(host.ctx, { diagLevel: 'full', diagLogDir, staffingReviewMinutes: 1 });
+		try {
+			const diagPath = join(diagLogDir, diagFileName());
+			let report;
+			for (let attempt = 0; attempt < 100 && !report; attempt += 1) {
+				await delay(20);
+				try {
+					report = readFileSync(diagPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+						.find(({ ev }) => ev === 'pmo.staffing.review');
+				} catch (error) {
+					if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+				}
+			}
+			assert.ok(report, `no staffing review in ${diagPath}`);
+			assert.deepEqual([report.projectId, report.pmoAuto, report.pendingAcceptance.count], [projectId, false, 1]);
+			assert.deepEqual(report.pendingAcceptanceWithoutReviewer.taskIds, [queued.id]);
+			assert.ok(report.advice.some(({ role, taskIds }) => role === 'qa' && taskIds.includes(queued.id)));
+			const response = await call(host.routes[0], 'GET', '/ai-team/api/bootstrap');
+			assert.equal(response.status, 200);
+			assert.equal(response.body.project.pmoAuto, false);
+			assert.equal(response.body.inbox.filter(({ ref }) => ref?.kind === 'staffing_advice').length, 0);
+			assert.equal(response.body.tasks.find(({ id }) => id === queued.id).revision, queued.revision);
 		} finally {
 			await host.dispose();
 		}
