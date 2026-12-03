@@ -167,6 +167,21 @@ test('read-only staffing review keeps named roles and pairs returns with submiss
 	assert.deepEqual(report.advice, advice);
 });
 
+test('adjacent staffing samples count new ledger events despite shorter or longer tick intervals', () => {
+	const event = (seq, at) => ({ seq, at, type: 'task/accepted', payload: { taskId: `task-${seq}` } });
+	const entries = [event(9, NOW - MIN), event(10, NOW - 20), event(11, NOW), event(12, NOW + 30), event(13, NOW + 50)];
+	const initial = staffingReview({ lastSeq: 10 }, entries.slice(0, 2), { now: NOW, intervalMs: MIN });
+	assert.equal(initial.acceptanceActivity.accepted, 1);
+	assert.deepEqual([initial.afterSeq, initial.headSeq], [null, 10]);
+	// One new acceptance has the same timestamp as the earlier sample, and an unseen tail
+	// must wait for its projection even if its timestamp is already in the observation window.
+	for (const now of [NOW + MIN - 95, NOW + MIN + 100]) {
+		const next = staffingReview({ lastSeq: 12 }, entries, { now, intervalMs: MIN, since: initial.now, afterSeq: initial.headSeq });
+		assert.equal(next.acceptanceActivity.accepted, 2);
+		assert.deepEqual([next.since, next.afterSeq, next.headSeq], [NOW, 10, 12]);
+	}
+});
+
 test('capacity limit is read from the host refusal message', () => {
 	assert.equal(capacityLimit({ code: 'ACTIVATION_LIMIT_REACHED', message: 'subagent limit reached (active child limit: 2); wait for an existing child to finish' }), 2);
 	assert.equal(capacityLimit({ code: 'E_ACTIVATION', message: 'subagent limit reached (active child limit: 12); wait' }), 12);
