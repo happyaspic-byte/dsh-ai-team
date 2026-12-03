@@ -82,7 +82,7 @@ import { readAttachment, uploadAttachment } from './lib/host/attachment-routes.j
 import { createDiagLogger, defaultDiagDir, installDiagSink } from './lib/diaglog.js';
 import { CATALOG_PACKAGE, clearOfficialCatalog, officialStatus, syncOfficialCatalog } from './lib/domain/catalog-sync.js';
 import { AVATAR_PACKAGE, avatarFile, avatarOptions, renderAvatarSvg, startAvatarLib } from './lib/domain/avatar.js';
-import { DEFAULT_TEAM, catalogRoots, deleteTalent, deleteTeam, forkTalent, installSkill, listInstallableSkills, listTalents, listTeams, loadCatalog, matchTeamPresets, readSkillText, resolveTeam, talentFromMember, talentIdFrom, uniqueTalentId, uniqueTeamId, userCatalogDir, writeTalent, writeTeam } from './lib/domain/catalog.js';
+import { DEFAULT_TEAM, catalogRoots, deleteTalent, deleteTeam, forkTalent, installSkill, listInstallableSkills, listTalents, listTeams, loadCatalog, matchTeamPresets, readSkillText, resolveTeam, suggestTeamSupplements, talentFromMember, talentIdFrom, uniqueTalentId, uniqueTeamId, userCatalogDir, writeTalent, writeTeam } from './lib/domain/catalog.js';
 
 export const name = 'ai-team';
 
@@ -2545,6 +2545,7 @@ export function apply(ctx, config = {}) {
 			if (disposed || booted === null) throw new Error('team ledger is unavailable');
 			let next = projectRuntime(nextProjectId);
 			if (next === null) {
+				const resumeInitialRoster = !booted.registry.list().some(({ id }) => id === nextProjectId);
 				next = await ProjectRuntime.open({
 					rootDir: booted.dataDir,
 					projectId: nextProjectId,
@@ -2554,6 +2555,7 @@ export function apply(ctx, config = {}) {
 					diag,
 					pmoMaxRounds: config.pmoMaxRounds,
 					teamPreset: blueprint ? null : teamPreset ?? teamPresetFor(config, diag),
+					resumeInitialRoster,
 					blueprint,
 					pmoAuto,
 				});
@@ -2591,17 +2593,30 @@ export function apply(ctx, config = {}) {
 		const nativeTeamCommand = sessionTeamCommand({
 			prepare(input) {
 				const project = projectInput(input);
-				if (!input.recommend) return { ...project, teamPreset: teamPresetFor(config, diag, input.team) };
 				const catalog = talentCatalog(diag);
-				const candidates = matchTeamPresets(catalog, project.goal);
-				diag.append({ ev: 'session.team.recommendation', candidates: candidates.map(({ id, terms }) => ({ id, terms })) });
-				if (candidates.length !== 1) {
-					const hint = '请用 /ai-team 建队 --team 预设ID 目标 指定团队。';
-					const summary = candidates.map(({ name, id, terms }) => `- ${name}（${id}） · ${terms.join('、')}`).join('\n');
-					fail(ERRORS.INVALID_ARGUMENT, summary ? `目标对应多个团队。${hint}\n${summary}` : `目标中缺少明确的团队线索。${hint}`);
+				let chosenTeam = input.team;
+				let matchedTerms;
+				if (input.recommend) {
+					const candidates = matchTeamPresets(catalog, project.goal);
+					diag.append({ ev: 'session.team.recommendation', candidates: candidates.map(({ id, terms }) => ({ id, terms })) });
+					if (candidates.length !== 1) {
+						const hint = '请用 /ai-team 建队 --team 预设ID 目标 指定团队。';
+						const summary = candidates.map(({ name, id, terms }) => `- ${name}（${id}） · ${terms.join('、')}`).join('\n');
+						fail(ERRORS.INVALID_ARGUMENT, summary ? `目标对应多个团队。${hint}\n${summary}` : `目标中缺少明确的团队线索。${hint}`);
+					}
+					chosenTeam = candidates[0].id;
+					matchedTerms = candidates[0].terms;
 				}
-				const [match] = candidates;
-				return { ...project, teamPreset: teamPresetFor(config, diag, match.id, catalog), matchedTerms: match.terms };
+				const teamPreset = teamPresetFor(config, diag, chosenTeam, catalog);
+				const { preset, suggestions, added } = suggestTeamSupplements(catalog, teamPreset, project.goal, input.requestedMembers);
+				if (suggestions.length > 0) {
+					diag.append({
+						ev: 'session.team.supplements', preset: teamPreset.id, requestedMembers: input.requestedMembers,
+						candidates: suggestions.map(({ id, terms }) => ({ id, terms })),
+						added: added.map(({ member }) => member.talent.id),
+					});
+				}
+				return { ...project, teamPreset: preset, matchedTerms, suggestions, supplements: added };
 			},
 			create: async (id, input) => (await activateProject(id, { ...input, pmoAuto: false })).service.state.projects[id],
 			prepareRoster: createSessionRoster({
