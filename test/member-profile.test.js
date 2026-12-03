@@ -143,6 +143,40 @@ test('claim and leave share the same task handoff order (#117)', async (t) => {
 	}
 });
 
+test('a failed transfer keeps the member in the team until the remaining tasks can transfer', async (t) => {
+	const ledger = openLedger({ dir: temp(t), projectId: PROJECT_ID });
+	const service = new TeamService({ ledger });
+	const actor = { kind: 'human', memberId: 'h1' };
+	const dispatch = (type, payload) => service.dispatch({ type, actor, projectId: PROJECT_ID, payload });
+	try {
+		await dispatch('member.add', { id: 'h1', name: '你', kind: 'human' });
+		await dispatch('member.add', { id: 'a1', name: '离队成员' });
+		await dispatch('member.add', { id: 'a2', name: '接手成员' });
+		await dispatch('project.create', { workspacePath: process.cwd(), name: '交接', ownerId: 'h1' });
+		const { task: first } = await dispatch('task.create', { title: '第一张卡', ownerId: 'a1', resultDefinition: '保留原任务' });
+		const { task: second } = await dispatch('task.create', { title: '第二张卡', ownerId: 'a1', resultDefinition: '保留原任务' });
+		const append = ledger.append.bind(ledger);
+		ledger.append = (draft) => draft.type === 'task/taken-over' && draft.payload.taskId === second.id
+			? Promise.reject(new Error('write interrupted')) : append(draft);
+		const leave = () => dispatch('member.leave', { memberId: 'a1', successorId: 'a2' });
+		await assert.rejects(leave(), /write interrupted/);
+		assert.equal(service.state.members.a1.status, 'idle');
+		assert.equal(service.state.tasks[first.id].ownerId, 'a2');
+		assert.equal(service.state.tasks[second.id].ownerId, 'a1');
+		assert.equal(ledger.events.some(({ type }) => type === 'member/left-team'), false);
+
+		ledger.append = append;
+		const after = await leave();
+		assert.equal(after.member.status, 'retired');
+		assert.deepEqual(after.transferredTasks.map(({ id }) => id), [second.id]);
+		assert.equal(service.state.tasks[second.id].ownerId, 'a2');
+		assert.deepEqual(ledger.events.filter(({ type }) => ['task/taken-over', 'member/left-team'].includes(type)).map(({ type }) => type),
+			['task/taken-over', 'task/taken-over', 'member/left-team']);
+	} finally {
+		await ledger.close();
+	}
+});
+
 test('a member can carry a reasoning level, and changing only that level does not rebuild the session', async (t) => {
 	const dir = temp(t);
 	const ledger = openLedger({ dir, projectId: PROJECT_ID });
