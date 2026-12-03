@@ -1007,7 +1007,7 @@ export function apply(ctx, config = {}) {
 		const pmoLastStaffing = new Map();
 		const pmoStaffingReviewWindows = new Map();
 		// DSH 的 ActivationPool 按根 Agent 分配，已观察的上限随当前项目树而变。
-		const treeCapacity = observeTreeCapacity();
+		const treeCapacity = observeTreeCapacity({ diag });
 		const pmoLastEscalate = new Map();
 		const pmoLastReview = new Map();
 		let pmoTimer = null;
@@ -1510,10 +1510,10 @@ export function apply(ctx, config = {}) {
 			const reviewDue = reviewWindow !== null && pmoStaffingReviewWindows.get(projectRuntime.id) !== reviewWindow;
 			const suppressed = [];
 			const inTurn = (id) => turnsInFlight.has(id);
-			const observedHostCapacity = treeCapacity.get(hosts.get(projectRuntime.id)?.agent);
-			const capacity = observedHostCapacity ?? HOST_SUBAGENT_LIMIT;
+			const hostCapacity = treeCapacity.read(hosts.get(projectRuntime.id)?.agent, serviceOf(ctx, 'subagents'));
+			const capacity = hostCapacity.capacity ?? HOST_SUBAGENT_LIMIT;
 			const adviceList = planStaffingAdvice(staffingState, {
-				now, inTurn, capacity,
+				now, inTurn, capacity, remainingSlots: hostCapacity.remainingSlots,
 				humanId: projectRuntime.service.humanId(), wait: (config.staffingAdviceMinutes ?? 30) * 60_000,
 				onSuppressed: reviewDue ? (entry) => suppressed.push(entry) : undefined,
 			});
@@ -1521,7 +1521,7 @@ export function apply(ctx, config = {}) {
 				pmoStaffingReviewWindows.set(projectRuntime.id, reviewWindow);
 				try {
 					const review = staffingReview(staffingState, projectRuntime.ledger.events, {
-						now, intervalMs: reviewInterval, capacity, capacitySource: observedHostCapacity === null ? 'default' : 'host',
+						...hostCapacity, now, intervalMs: reviewInterval, capacity,
 						inTurn, advice: adviceList, suppressed,
 					});
 					diag.append({ ev: 'pmo.staffing.review', projectId: projectRuntime.id, window: reviewWindow, ...review });
