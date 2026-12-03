@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { apply } from '../index.js';
+import { ProjectRegistry } from '../lib/host/project-registry.js';
 import { ProjectRuntime } from '../lib/host/project-runtime.js';
 import { ROSTER_BATCH_EVENT, TASK_BATCH_EVENT } from '../lib/ledger/fold.js';
 
@@ -202,6 +203,80 @@ test('a confirmed session team includes the evidenced supplement and rechecks it
 			assert.equal(after.members.filter(({ kind }) => kind === 'agent').length, 6);
 			const extra = after.members.find(({ id }) => id === 'mem_ux_designer');
 			assert.deepEqual([extra.talent, extra.role, extra.team], ['ux-designer', 'UX 设计', 'docs']);
+		} finally {
+			await host.dispose();
+		}
+	});
+});
+
+test('a session kickoff previews one verifiable sample and retries a failed project registration without a duplicate card', async (t) => {
+	await withHome(async (root) => {
+		const workspace = join(root, '首发样稿');
+		await mkdir(workspace);
+		let command;
+		const host = makeCtx({ commands: { register(spec) { command = spec; return () => {}; } } });
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			const session = { id: 'kickoff-session', header: { cwd: workspace } };
+			const invoke = (rawInput, current = session) => command.handler({ agent: { session: current }, rawInput });
+			const state = async (project) => {
+				const response = await call(host.routes[0], 'GET', project ? `/ai-team/api/bootstrap?project=${project}` : '/ai-team/api/bootstrap');
+				assert.equal(response.status, 200, JSON.stringify(response.body));
+				return response.body;
+			};
+			const original = await state();
+			const ambiguous = await invoke('开工 编写文档和制作视频');
+			assert.equal(ambiguous.kind, 'error');
+			assert.match(ambiguous.text, /开工 --team 预设ID/);
+			const plan = '开工 整理接口文档，做交互体验评审，配六人';
+			const preview = async () => {
+				const proposed = await invoke(plan);
+				assert.equal(proposed.kind, 'success', proposed.text);
+				assert.match(proposed.text, /文档团队（docs）/);
+				assert.match(proposed.text, /编制　6 人（目标 6 人）/);
+				assert.match(proposed.text, /首发样稿 · 整理接口文档,做交互体验评审 → 墨痕（mem_writer）/);
+				assert.match(proposed.text, /独立验收.*出处可追溯/);
+				return /确认 (prj_[0-9A-Z]+)/.exec(proposed.text)[1];
+			};
+			const cancelled = await preview();
+			assert.equal((await invoke(`取消 ${cancelled}`)).text, '已取消开工草稿。');
+			assert.equal((await invoke(`确认 ${cancelled}`)).kind, 'error');
+			const projectId = await preview();
+			assert.equal((await invoke(`确认 ${projectId}`, { ...session, id: 'another-session' })).kind, 'error');
+			assert.deepEqual((await state()).projects, original.projects);
+
+			const realSave = ProjectRegistry.prototype.save;
+			let failed = false;
+			t.mock.method(ProjectRegistry.prototype, 'save', function () {
+				if (!failed && this.list().some(({ id }) => id === projectId)) {
+					failed = true;
+					throw new Error('injected registry write failure');
+				}
+				return realSave.call(this);
+			});
+			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'error');
+			assert.equal(failed, true);
+			assert.deepEqual((await state()).projects, original.projects);
+			const file = join(root, 'ai-team', 'test', 'projects', projectId, 'ledger-000001.jsonl');
+			const created = () => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+				.filter(({ type }) => type === 'task/created');
+			const seeded = created();
+			assert.equal(seeded.length, 1);
+			assert.equal(seeded[0].correlationId, projectId);
+
+			const [confirmed, repeated] = await Promise.all([invoke(`确认 ${projectId}`), invoke(`确认 ${projectId}`)]);
+			assert.equal(confirmed.kind, 'success', confirmed.text);
+			assert.deepEqual(repeated, confirmed);
+			assert.match(confirmed.text, /首发任务 #1/);
+			const project = await state(projectId);
+			assert.equal(project.projects.length, original.projects.length + 1);
+			assert.equal(project.project.pmoAuto, false);
+			assert.equal(project.members.filter(({ kind }) => kind === 'agent').length, 6);
+			assert.equal(project.tasks.length, 1);
+			const [task] = project.tasks;
+			assert.deepEqual([task.id, task.ownerId, task.assigneeId, task.qaRequired], [seeded[0].payload.taskId, 'mem_lead', 'mem_writer', true]);
+			assert.match(task.resultDefinition, /一小节文档样稿/);
+			assert.deepEqual(created(), seeded);
 		} finally {
 			await host.dispose();
 		}

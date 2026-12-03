@@ -2541,7 +2541,7 @@ export function apply(ctx, config = {}) {
 		function activateProject(projectId, input) {
 			return trackProjectOperation(activateProjectRuntime(projectId, input));
 		}
-		async function activateProjectRuntime(nextProjectId, { name, goal, workspacePath = '', teamPreset = null, blueprint = null, pmoAuto = true }) {
+		async function activateProjectRuntime(nextProjectId, { name, goal, workspacePath = '', teamPreset = null, blueprint = null, pmoAuto = true, firstTask }) {
 			await ready;
 			if (disposed || booted === null) throw new Error('team ledger is unavailable');
 			let next = projectRuntime(nextProjectId);
@@ -2560,8 +2560,9 @@ export function apply(ctx, config = {}) {
 					blueprint,
 					pmoAuto,
 				});
-				// 账本和两个岗位先落地，重启时才不会把半写的蓝图项目播种成预设团队。
+				// 登记后工作台和启动恢复才可见。先落地确认过的成员和首发任务。
 				try {
+					if (firstTask) await next.seedFirstTask(firstTask);
 					booted.registry.add({ id: nextProjectId, name, goal, workspacePath });
 				} catch (error) {
 					await next.close();
@@ -2579,7 +2580,11 @@ export function apply(ctx, config = {}) {
 				ledger: next.ledger,
 				service: next.service,
 			};
-			if (!disposed) broadcast(undefined, next);
+			if (!disposed) {
+				const event = firstTask ? next.firstTaskEvent() : undefined;
+				if (event) next.ledger.onEvent?.(event);
+				else broadcast(undefined, next);
+			}
 			return next;
 		}
 		async function disposeMemberActivation(runtime, memberId, reason) {
@@ -2611,7 +2616,7 @@ export function apply(ctx, config = {}) {
 					const candidates = matchTeamPresets(catalog, project.goal);
 					diag.append({ ev: 'session.team.recommendation', candidates: candidates.map(({ id, terms }) => ({ id, terms })) });
 					if (candidates.length !== 1) {
-						const hint = '请用 /ai-team 建队 --team 预设ID 目标 指定团队。';
+						const hint = `请用 /ai-team ${input.action} --team 预设ID 目标 指定团队。`;
 						const summary = candidates.map(({ name, id, terms }) => `- ${name}（${id}） · ${terms.join('、')}`).join('\n');
 						fail(ERRORS.INVALID_ARGUMENT, summary ? `目标对应多个团队。${hint}\n${summary}` : `目标中缺少明确的团队线索。${hint}`);
 					}
@@ -2629,7 +2634,11 @@ export function apply(ctx, config = {}) {
 				}
 				return { ...project, teamPreset: preset, matchedTerms, suggestions, supplements: added };
 			},
-			create: async (id, input) => (await activateProject(id, { ...input, pmoAuto: false })).service.state.projects[id],
+			async create(id, input) {
+				const runtime = await activateProject(id, { ...input, pmoAuto: false });
+				const taskId = input.firstTask ? runtime.firstTaskEvent()?.payload.taskId : undefined;
+				return { project: runtime.service.state.projects[id], task: taskId ? runtime.service.state.tasks[taskId] : undefined };
+			},
 			prepareRoster: createSessionRoster({
 				...sessionProjectAccess,
 				catalog: () => talentCatalog(diag),
