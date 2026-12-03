@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -146,6 +146,63 @@ test('a native user command confirms one team in its own workspace without start
 		} finally {
 			await host.dispose();
 			assert.equal(command, undefined);
+		}
+	});
+});
+
+test('a confirmed session team includes the evidenced supplement and rechecks its talent', async () => {
+	await withHome(async (root) => {
+		const workspace = join(root, '接口文档');
+		await mkdir(workspace);
+		let command;
+		const host = makeCtx({ commands: { register(spec) { command = spec; return () => {}; } } });
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			const session = { id: 's-supplement', header: { cwd: workspace } };
+			const invoke = (rawInput) => command.handler({ agent: { session }, rawInput });
+			const appState = async () => (await call(host.routes[0], 'GET', '/ai-team/api/bootstrap')).body;
+			const baseline = await appState();
+			const draftId = async (input) => {
+				const draft = await invoke(input);
+				assert.equal(draft.kind, 'success', draft.text);
+				assert.match(draft.text, /文档团队（docs）/);
+				assert.match(draft.text, /编制　6 人（目标 6 人）/);
+				assert.match(draft.text, /知微 · UX 设计（补位依据　体验、交互）/);
+				return /确认 (prj_[0-9A-Z]+)/.exec(draft.text)[1];
+			};
+			const ambiguity = await invoke('建队 --recommend 整理接口文档，做交互体验评审和独立验收，配六人');
+			assert.equal(ambiguity.kind, 'error');
+			assert.match(ambiguity.text, /知微 · UX 设计/);
+			assert.match(ambiguity.text, /白砚 · 验收/);
+			assert.doesNotMatch(ambiguity.text, /确认用/);
+			const goal = '整理接口文档，做交互体验评审，配六人';
+			const cancelled = await draftId(`建队 --recommend ${goal}`);
+			assert.equal((await invoke(`取消 ${cancelled}`)).kind, 'success');
+			const stale = await draftId(`建队 --recommend ${goal}`);
+			const userTalent = join(root, 'ai-team', 'catalog', 'user', 'talents', 'ux-designer');
+			await mkdir(userTalent, { recursive: true });
+			const override = join(userTalent, 'talent.yml');
+			await writeFile(override, 'version: 1.2.0\nname: 新知微\nrole: UX 设计\nduty: executor\ntags: [交互]\n', 'utf8');
+			const rejected = await invoke(`确认 ${stale}`);
+			assert.equal(rejected.kind, 'error');
+			assert.match(rejected.text, /匹配证据已更新/);
+			assert.deepEqual((await appState()).projects, baseline.projects);
+			await rm(override);
+			const id = await draftId(`建队 --team docs ${goal}`);
+			const [first, retry] = await Promise.all([invoke(`确认 ${id}`), invoke(`确认 ${id}`)]);
+			assert.equal(first.kind, 'success', first.text);
+			assert.deepEqual(first, retry);
+			const after = await appState();
+			assert.equal(after.projects.length, baseline.projects.length + 1);
+			assert.equal(after.project.id, id);
+			assert.equal(after.project.owner, 'mem_lead');
+			assert.equal(after.project.pmoAuto, false);
+			assert.deepEqual(after.tasks, []);
+			assert.equal(after.members.filter(({ kind }) => kind === 'agent').length, 6);
+			const extra = after.members.find(({ id }) => id === 'mem_ux_designer');
+			assert.deepEqual([extra.talent, extra.role, extra.team], ['ux-designer', 'UX 设计', 'docs']);
+		} finally {
+			await host.dispose();
 		}
 	});
 });

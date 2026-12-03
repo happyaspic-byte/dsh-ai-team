@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
 import { TeamService } from '../lib/host/service.js';
 import { seedDefaultRoster } from '../lib/host/default-roster.js';
-import { catalogRoots, forkTalent, listTalents, listTeams, loadCatalog, matchTeamPresets, parseTalent, parseTeam, procedureText, resolveTeam } from '../lib/domain/catalog.js';
+import { catalogRoots, forkTalent, listTalents, listTeams, loadCatalog, matchTeamPresets, parseTalent, parseTeam, procedureText, resolveTeam, suggestTeamSupplements } from '../lib/domain/catalog.js';
 import { findSkill, findSkillText, loadSkillContext } from '../lib/runtime/skill-loader.js';
 
 // 人才市场（2026-11-18）：人才 talents/<人才>/ → 团队 teams/<团队>/（只引用人才）→ 项目成员（账本实例）。
@@ -31,6 +31,36 @@ test('preset matching keeps positive evidence, ambiguity, and unavailable templa
 	catalog.teams.set('docs', docs);
 	catalog.talents.delete(docs.members[0].talent);
 	assert.deepEqual(matchTeamPresets(catalog, '整理文档'), []);
+});
+
+test('roster supplements fill only the requested gap with distinct goal evidence', () => {
+	const catalog = loadCatalog();
+	const docs = resolveTeam(catalog, 'docs');
+	const review = '整理接口文档，做交互体验评审';
+	const six = suggestTeamSupplements(catalog, docs, review, 6);
+	assert.deepEqual(six.added.map(({ member, terms }) => [member.talent.id, terms]), [['ux-designer', ['体验', '交互']]]);
+	assert.equal(six.preset.team.lead, docs.team.lead);
+	assert.deepEqual(six.preset.team.members.slice(0, -1), docs.team.members);
+	assert.equal(docs.team.members.length, 5);
+	assert.equal(six.preset.team.members.length, 6);
+	for (const goal of ['整理接口文档', '整理接口文档，不需要交互体验评审']) {
+		assert.deepEqual(suggestTeamSupplements(catalog, docs, goal, 6).added, []);
+	}
+	for (const size of [null, 4, 5, 7]) {
+		assert.equal(suggestTeamSupplements(catalog, docs, review, size).preset, docs);
+	}
+	const education = resolveTeam(catalog, 'education');
+	assert.deepEqual(suggestTeamSupplements(catalog, education, '做交互体验评审', 7).suggestions, [], 'UX is already covered');
+	const independent = `${review}和独立验收`;
+	assert.equal(suggestTeamSupplements(catalog, docs, independent, 6).suggestions.length, 2);
+	assert.deepEqual(suggestTeamSupplements(catalog, docs, independent, 6).added, []);
+	assert.equal(suggestTeamSupplements(catalog, docs, independent, 7).added.length, 2);
+	for (const id of ['qa-acceptor', 'ux-designer']) {
+		catalog.talents.set(id, { ...catalog.talents.get(id), tags: ['对照演示'] });
+	}
+	const shared = suggestTeamSupplements(catalog, docs, '整理接口文档并完成对照演示', 7);
+	assert.equal(shared.suggestions.length, 2);
+	assert.equal(shared.preset, docs, 'a shared phrase is not two independent requirements');
 });
 
 async function put(root, rel, body) {
