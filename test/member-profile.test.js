@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
+import { ROSTER_BATCH_EVENT } from '../lib/ledger/fold.js';
 import { TeamService } from '../lib/host/service.js';
 import { buildAgentOptions } from '../lib/domain/member-config.js';
 
@@ -14,6 +15,48 @@ function temp(t) {
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	return dir;
 }
+
+test('a roster batch stages existing commands and leaves no partial change on validation or concurrent writes', async (t) => {
+	const ledger = openLedger({ dir: temp(t), projectId: PROJECT_ID });
+	const service = new TeamService({ ledger });
+	const actor = { kind: 'human', memberId: 'mem_human' };
+	const scope = { projectId: PROJECT_ID, actor };
+	const group = { ...scope, correlationId: 'draft_1', verifyDraft() {} };
+	const hire = { type: 'member.add', payload: { id: 'mem_copy', name: '文案同事', role: '文案' } };
+	try {
+		await service.dispatch({ ...scope, type: 'member.add', payload: { id: actor.memberId, name: '你', kind: 'human' } });
+		await service.dispatch({ ...scope, type: 'project.create', payload: { name: '文档', workspacePath: process.cwd() } });
+		await service.dispatch({ ...scope, type: 'member.add', payload: { id: 'mem_editor', name: '编辑', role: '编辑' } });
+		const before = ledger.head.seq;
+		await assert.rejects(service.dispatchRoster({
+			...group,
+			commands: [hire, { type: 'member.profile.update', payload: { memberId: 'mem_missing', role: '协调' } }],
+		}), { code: 'E_NOT_FOUND' });
+		assert.equal(ledger.head.seq, before);
+		assert.equal(service.state.members.mem_copy, undefined);
+
+		const append = ledger.append.bind(ledger);
+		ledger.append = async (event, options) => {
+			if (event.type === ROSTER_BATCH_EVENT) {
+				await append({
+					...scope, type: 'stream/posted',
+					payload: { kind: 'human_message', authorId: actor.memberId, body: '同步接口规范' },
+				});
+			}
+			return append(event, options);
+		};
+		await assert.rejects(service.dispatchRoster({
+			...group,
+			commands: [hire, { type: 'member.profile.update', payload: { memberId: 'mem_editor', role: '协调' } }],
+		}), { code: 'E_REVISION' });
+		assert.equal(ledger.head.seq, before + 1);
+		assert.equal(service.state.members.mem_copy, undefined);
+		assert.equal(service.state.members.mem_editor.role, '编辑');
+		assert.equal(ledger.events.some(({ type }) => type === ROSTER_BATCH_EVENT), false);
+	} finally {
+		ledger.close();
+	}
+});
 
 test('member profile, self-evolution, talent pool and takeover are append-only', async (t) => {
 	const dir = temp(t);

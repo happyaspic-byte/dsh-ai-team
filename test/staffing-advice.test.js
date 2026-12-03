@@ -142,6 +142,11 @@ test('read-only staffing review keeps named roles and pairs returns with submiss
 		event('accepted', 'work', 60, 'lead'),
 		event('submitted', 'still-pending', 20, 'biz'),
 		event('submitted', 'departed', 10, 'left'),
+		{ type: 'review/accepted', at: NOW - 8 * MIN, payload: { id: 'historic' } },
+		{ type: 'task/submitted', at: NOW - 6 * MIN, actor: { kind: 'human' }, payload: { taskId: 'human-work' } },
+		{ type: 'review/human_self_accept', at: NOW - 4 * MIN, payload: { taskId: 'human-work' } },
+		{ type: 'task/accepted', at: NOW + 1000, payload: { taskId: 'future' } },
+		{ type: 'task/accepted', at: NOW, payload: {} },
 	];
 	const advice = advise(state);
 	const input = structuredClone({ state, events });
@@ -151,6 +156,7 @@ test('read-only staffing review keeps named roles and pairs returns with submiss
 	assert.equal(report.capacity, 12);
 	assert.deepEqual(report.claimable, { count: 1, oldestMinutes: 10, meanMinutes: 10 });
 	assert.deepEqual(report.pendingAcceptance, { count: 1, oldestMinutes: 15, meanMinutes: 15 });
+	assert.deepEqual(report.acceptanceActivity, { submitted: 5, accepted: 3, returned: 2, humanSelfAccepted: 1 });
 	const business = report.roles.find(({ role }) => role === '业务');
 	assert.deepEqual(business.assignedQueue, { count: 2, oldestMinutes: 40, meanMinutes: 30 });
 	assert.deepEqual(business.members[0], { id: 'biz', role: '业务', status: 'running', submitted: 3, returned: 1, accepted: 1, returnRate: 1 / 3 });
