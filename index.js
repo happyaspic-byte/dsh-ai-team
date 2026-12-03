@@ -22,6 +22,7 @@ import { ProjectRegistry } from './lib/host/project-registry.js';
 import { resolveDefaultWorkspace } from './lib/host/default-workspace.js';
 import { hostPlatform, requireWorkspaceDirectory, workspaceExample } from './lib/host/workspace-path.js';
 import { sessionTeamCommand } from './lib/host/session-team-command.js';
+import { createSessionRoster } from './lib/host/session-roster.js';
 import { migrateLegacyNamespace, resolveProfile } from './lib/ledger/namespace.js';
 import { ids } from './lib/domain/ids.js';
 import { ERRORS, fail } from './lib/domain/errors.js';
@@ -2530,13 +2531,15 @@ export function apply(ctx, config = {}) {
 		};
 
 		const blueprintCreations = new Map();
-		const projectActivations = new Set();
+		const projectOperations = new Set();
+		function trackProjectOperation(operation) {
+			const settled = () => projectOperations.delete(operation);
+			projectOperations.add(operation);
+			operation.then(settled, settled);
+			return operation;
+		}
 		function activateProject(projectId, input) {
-			const activation = activateProjectRuntime(projectId, input);
-			const settled = () => projectActivations.delete(activation);
-			projectActivations.add(activation);
-			activation.then(settled, settled);
-			return activation;
+			return trackProjectOperation(activateProjectRuntime(projectId, input));
 		}
 		async function activateProjectRuntime(nextProjectId, { name, goal, workspacePath = '', teamPreset = null, blueprint = null, pmoAuto = true }) {
 			await ready;
@@ -2577,15 +2580,39 @@ export function apply(ctx, config = {}) {
 			if (!disposed) broadcast(undefined, next);
 			return next;
 		}
+		async function disposeMemberActivation(runtime, memberId, reason) {
+			const sessionId = runtime.service.state.members?.[memberId]?.sessionId;
+			const activation = activations.get(sessionId);
+			if (activation === undefined) return;
+			activations.delete(sessionId);
+			try { await activation.dispose?.(); } catch { /* already gone */ }
+			diag.append({ ev: 'member.activation.disposed', memberId, sessionId, reason });
+		}
+
 		const nativeTeamCommand = sessionTeamCommand({
 			prepare: (input) => ({ ...projectInput(input), teamPreset: teamPresetFor(config, diag, input.team) }),
 			create: async (id, input) => (await activateProject(id, { ...input, pmoAuto: false })).service.state.projects[id],
+			prepareRoster: createSessionRoster({
+				async runtimes() {
+					await ready;
+					if (disposed || booted === null) fail(ERRORS.INVALID_STATE, '文渊阁账本尚未就绪。');
+					return booted.runtimes.values();
+				},
+				isAvailable: (runtime) => !disposed && projectRuntime(runtime.id) === runtime
+					&& !peopleProjectIsArchived(booted.registry.list().find(({ id }) => id === runtime.id), runtime),
+				catalog: () => talentCatalog(diag),
+				actor: { kind: 'human', memberId: HUMAN_ID },
+				disposeMemberActivation,
+			}),
 			diag,
 		});
 		const registerSessionCommand = (scoped) => {
 			const registry = serviceOf(scoped, 'commands');
 			if (typeof registry?.register !== 'function') return () => {};
-			const unregister = registry.register(nativeTeamCommand);
+			const unregister = registry.register({
+				...nativeTeamCommand,
+				handler: (input) => trackProjectOperation(nativeTeamCommand.handler(input)),
+			});
 			diag.append({ ev: 'session.team.command.registered' });
 			return unregister;
 		};
@@ -3613,17 +3640,7 @@ export function apply(ctx, config = {}) {
 							// 退役/离队后必须释放常驻子代理：否则 activation 句柄只在 force
 							// 重建或插件卸载时才回收，退役成员的会话会一直挂在进程里。
 							if (body.type === 'member.retire' || body.type === 'member.leave') {
-								const retiredId = body.payload?.memberId;
-								const retired = runtime.service.state.members?.[retiredId];
-								const retiredSession = retired?.sessionId;
-								if (typeof retiredSession === 'string') {
-									const activation = activations.get(retiredSession);
-									if (activation !== undefined) {
-										activations.delete(retiredSession);
-										try { await activation.dispose?.(); } catch { /* already gone */ }
-										diag.append({ ev: 'member.activation.disposed', memberId: retiredId, sessionId: retiredSession, reason: body.type });
-									}
-								}
+								await disposeMemberActivation(runtime, body.payload?.memberId, body.type);
 							}
 							send(res, { ok: true, ...result });
 							// 唤醒只由账本事件路径规划（attachRuntime 的 onEvent）：dispatch 的
@@ -3655,8 +3672,8 @@ export function apply(ctx, config = {}) {
 			try { teamDiscipline.dispose(); } catch { /* already disposed */ }
 			try { deferredWakes.dispose(); } catch { /* already disposed */ }
 			hostSessionGate.dispose();
-			// 先收完已确认的项目创建，再关闭它们可能刚打开的账本。
-			const closeRuntimes = Promise.allSettled([ready, ...projectActivations]).then(() =>
+			// 先收完建队和会话编制操作，再关闭账本。
+			const closeRuntimes = Promise.allSettled([ready, ...projectOperations]).then(() =>
 				Promise.allSettled([...(booted?.runtimes?.values() ?? [])].map(async (runtime) => runtime.close())));
 			const cleanup = [closeRuntimes, Promise.resolve().then(disposeSessionCommand)];
 			for (const client of sseClients) {

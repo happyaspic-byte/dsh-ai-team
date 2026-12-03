@@ -128,6 +128,83 @@ test('a native user command confirms one team in its own workspace without start
 	});
 });
 
+test('native roster drafts keep changes in one project and preserve original tasks during handoff', async () => {
+	await withHome(async (root) => {
+		const workspace = join(root, '文档工作区');
+		const otherWorkspace = join(root, '另一工作区');
+		await Promise.all([mkdir(workspace), mkdir(otherWorkspace)]);
+		let command;
+		const host = makeCtx({ commands: { register(spec) { command = spec; return () => {}; } } });
+		apply(host.ctx, { diagLevel: 'off' });
+		try {
+			const session = { id: 's-roster', header: { cwd: workspace } };
+			const otherSession = { id: 's-other', header: { cwd: otherWorkspace } };
+			const invoke = (rawInput, current = session) => command.handler({ agent: { session: current }, rawInput });
+			const previewId = async (input, current = session) => {
+				const result = await invoke(input, current);
+				assert.equal(result.kind, 'success', result.text);
+				return /确认 ((?:prj|draft)_[0-9A-Z]+)/.exec(result.text)[1];
+			};
+			const projectId = await previewId('建队 --team docs 整理文档');
+			assert.equal((await invoke(`确认 ${projectId}`)).kind, 'success');
+			const otherId = await previewId('建队 --team docs 另一项目', otherSession);
+			assert.equal((await invoke(`确认 ${otherId}`, otherSession)).kind, 'success');
+			const appState = async () => (await call(host.routes[0], 'GET', `/ai-team/api/bootstrap?project=${projectId}`)).body;
+			const write = async (type, payload) => {
+				const response = await call(host.routes[0], 'POST', `/ai-team/api/projects/${projectId}/commands`, { type, payload });
+				assert.equal(response.status, 200, JSON.stringify(response.body));
+				return response.body;
+			};
+			const roster = await invoke('编制');
+			assert.match(roster.text, /整理文档/);
+			assert.match(roster.text, /mem_writer/);
+			assert.doesNotMatch(roster.text, /另一项目/);
+			assert.equal((await invoke(`增员 ${otherId} copywriter`)).kind, 'error');
+			assert.match((await invoke('人才 copywriter')).text, /妙笔/);
+			const before = await appState();
+			const hire = await previewId(`增员 ${projectId} copywriter`);
+			assert.equal((await invoke(`确认 ${hire}`, { id: 's-stranger', header: { cwd: workspace } })).kind, 'error');
+			assert.deepEqual((await appState()).members, before.members);
+			const hired = await Promise.all([invoke(`确认 ${hire}`), invoke(`确认 ${hire}`)]);
+			assert.equal(hired[0].kind, 'success');
+			assert.deepEqual(hired[1], hired[0]);
+			const newMembers = (await appState()).members.filter(({ talent }) => talent === 'copywriter');
+			assert.equal(newMembers.length, 1);
+			assert.equal(newMembers[0].name, '妙笔');
+
+			const roleChange = await previewId(`改岗位 ${projectId} mem_editor 文档协调`);
+			assert.equal((await invoke(`取消 ${roleChange}`)).kind, 'success');
+			assert.equal((await invoke(`确认 ${roleChange}`)).kind, 'error');
+			const approvedRole = await previewId(`改岗位 ${projectId} mem_editor 文档协调`);
+			assert.equal((await invoke(`确认 ${approvedRole}`)).kind, 'success');
+			assert.equal((await appState()).members.find(({ id }) => id === 'mem_editor').role, '文档协调');
+
+			const first = await write('task.create', { title: '接口约定', ownerId: 'mem_writer', resultDefinition: '整理约定' });
+			assert.equal((await invoke(`离队 ${projectId} mem_writer`)).kind, 'error');
+			assert.equal((await invoke(`离队 ${projectId} mem_lead mem_editor`)).kind, 'error');
+			const leaveInput = `离队 ${projectId} mem_writer mem_editor`;
+			const stale = await previewId(leaveInput);
+			const second = await write('task.create', { title: '文档校对', ownerId: 'mem_writer', resultDefinition: '记录校对结果' });
+			assert.match((await invoke(`确认 ${stale}`)).text, /重新生成草稿/);
+			assert.notEqual((await appState()).members.find(({ id }) => id === 'mem_writer').status, 'retired');
+			const approved = await previewId(leaveInput);
+			const left = await invoke(`确认 ${approved}`);
+			assert.equal(left.kind, 'success', left.text);
+			assert.deepEqual(await invoke(`确认 ${approved}`), left);
+			const after = await appState();
+			assert.equal(after.members.find(({ id }) => id === 'mem_writer').status, 'retired');
+			const tasks = after.tasks.filter(({ id }) => [first.task.id, second.task.id].includes(id));
+			assert.equal(tasks.length, 2);
+			assert.ok(tasks.every(({ ownerId }) => ownerId === 'mem_editor'));
+			assert.equal(tasks.find(({ id }) => id === first.task.id).revision, first.task.revision + 1);
+			assert.equal(tasks.find(({ id }) => id === second.task.id).revision, second.task.revision + 1);
+			assert.equal(after.project.pmoAuto, false);
+		} finally {
+			await host.dispose();
+		}
+	});
+});
+
 test('failed project creation releases the ledger so the same project ID can retry', async () => {
 	await withHome(async (root) => {
 		const projectId = 'prj_retry_seed';
