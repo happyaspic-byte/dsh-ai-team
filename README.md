@@ -37,6 +37,7 @@
 
 ## 最近更新
 
+- **会话里建卡和分派**（0.4.162）。可核对整批任务的执行人、交付标准和独立验收项，再一次确认到文渊阁。待领取的原卡也能在会话里分派。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **会话一次确认多项编制调整**（0.4.161）。增员、改岗位和原任务交接可进入同一份草稿，核对整组后一次写入。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
 - **巡检验收流量**（0.4.161）。巡检在同一条记录里报告本窗口提交、通过与退回的次数，另列人工自验，方便和待验收积压、槽位余量对照。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
 - **会话建队按目标补位**（0.4.160）。当目标明确需要的岗位能补齐预设空缺时，同一草稿会列出新增岗位和匹配依据。确认时重新核对整份编制。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
@@ -173,6 +174,18 @@ const svg = HashAvatar.svg('墨渊', { gender: 'male', age: 'middle', race: 'asi
 ```
 
 变更命令先显示草稿，用同一会话里的确认命令写入。有未收口任务时须指定项目内会留队的接手人。多项调整共用一条账本记录，确认时重新核对成员、人才与原任务。有冲突或草稿过期时，先重新预览再确认。
+
+### 从 DSH 会话建卡和分派
+
+用 `/ai-team 任务` 提交首批任务草稿。每行一张卡，用竖线依次分隔标题、执行人和交付标准。第四列可填写独立验收项，多项用分号隔开。执行人用在队成员的名字或编号。
+
+```text
+/ai-team 任务
+整理接口示例 | 墨痕 | 提供两组请求和响应 | 字段有出处；示例可复核
+统一术语 | 校书 | 列出术语和原文出处
+```
+
+同一工作区有多个项目时，在 `任务` 或 `分派` 后写明项目编号。用 `/ai-team 分派 #2 校书` 为看板上待领取的原卡更换执行人。两种命令都在当前会话里显示草稿，确认后由项目现有规则派发。首发试跑项目继续在「首发试跑」推进。
 
 ### 按蓝图试跑
 
@@ -437,7 +450,7 @@ round-19  DeepSeek + Zhipu 双 provider
 | 贡献者 | 贡献 | 带来的进展 |
 |---|---|---|
 | [@idontlikefruit](https://github.com/idontlikefruit) | 受阻状态的三组复现输入 [#115](https://github.com/suifei/dsh-ai-team/issues/115) | 统一看板徽标、读屏和分组统计的受阻判定，保留历史依赖 |
-| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话建队、指定人数、按目标补位与调整编制场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转，可按窗口对照验收流量和代理树槽位。在 DSH 会话按目标建议预设、核对人数和补位依据，一次确认多项编制调整及原任务交接 |
+| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话建队、指定人数、按目标补位、调整编制与任务分派场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转，可按窗口对照验收流量和代理树槽位。在 DSH 会话按目标建议预设、核对人数和补位依据，一次确认多项编制调整、原任务交接或首批任务分派 |
 | [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化，并在 Alpha 宿主验证看板登录 |
 | [@phm101299-ui](https://github.com/phm101299-ui) | PMO 冷恢复的复现、根因和桌面验证 [#112](https://github.com/suifei/dsh-ai-team/issues/112) | 让原 PMO 在宿主重启后带着模型路由继续工作，保留成员关系和任务 |
 | [@godfay-g](https://github.com/godfay-g) | 技能目录和 ZIP 的导入建议 [#109](https://github.com/suifei/dsh-ai-team/issues/109) | 成员与自定义人才可在文渊阁选择已安装的技能或导入完整技能包。0.4.151 统一新建人才的导入入口，并由文渊阁直接安装整包 |
