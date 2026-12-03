@@ -6,13 +6,32 @@ import { join } from 'node:path';
 import { openLedger } from '../lib/ledger/writer.js';
 import { TeamService } from '../lib/host/service.js';
 import { seedDefaultRoster } from '../lib/host/default-roster.js';
-import { catalogRoots, forkTalent, listTalents, listTeams, loadCatalog, parseTalent, parseTeam, procedureText, resolveTeam } from '../lib/domain/catalog.js';
+import { catalogRoots, forkTalent, listTalents, listTeams, loadCatalog, matchTeamPresets, parseTalent, parseTeam, procedureText, resolveTeam } from '../lib/domain/catalog.js';
 import { findSkill, findSkillText, loadSkillContext } from '../lib/runtime/skill-loader.js';
 
 // 人才市场（2026-11-18）：人才 talents/<人才>/ → 团队 teams/<团队>/（只引用人才）→ 项目成员（账本实例）。
 // 之前默认名单是 JS 常量、三份岗位规程放在 skills/ 按岗位文字猜，名单与提示词离散，也不能自由组队。
 
 const human = { kind: 'human', memberId: 'mem_human' };
+
+test('preset matching keeps positive evidence, ambiguity, and unavailable templates distinct', () => {
+	const catalog = loadCatalog();
+	assert.deepEqual(matchTeamPresets(catalog, '整理接口文档，再更新 ＲＥＡＤＭＥ'), [
+		{ id: 'docs', name: '文档团队', terms: ['文档', 'readme'] },
+	]);
+	assert.deepEqual(matchTeamPresets(catalog, '不用剪视频，整理知识库').map(({ id }) => id), ['docs']);
+	assert.deepEqual(matchTeamPresets(catalog, '写培训教材并拍视频').map(({ id }) => id).sort(), ['education', 'video']);
+	assert.deepEqual(matchTeamPresets(catalog, '推进工作'), []);
+	assert.deepEqual(matchTeamPresets(catalog, 'archive-readmebackup'), []);
+	const docs = catalog.teams.get('docs');
+	catalog.teams.set('docs', { ...docs, source: 'official' });
+	assert.equal(matchTeamPresets(catalog, '整理文档')[0].id, 'docs');
+	catalog.teams.set('docs', { ...docs, source: 'user' });
+	assert.deepEqual(matchTeamPresets(catalog, '整理文档'), []);
+	catalog.teams.set('docs', docs);
+	catalog.talents.delete(docs.members[0].talent);
+	assert.deepEqual(matchTeamPresets(catalog, '整理文档'), []);
+});
 
 async function put(root, rel, body) {
 	const path = join(root, rel);

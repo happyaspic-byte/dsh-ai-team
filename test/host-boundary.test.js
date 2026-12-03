@@ -106,7 +106,14 @@ test('a native user command confirms one team in its own workspace without start
 			assert.equal((await invoke(`取消 ${cancelled}`)).kind, 'success');
 			assert.equal((await invoke(`确认 ${cancelled}`)).kind, 'error');
 			assert.deepEqual((await appState()).projects, before.projects);
-			const draft = await invoke('建队 --team docs 整理接口文档');
+			const ambiguous = await invoke('建队 --recommend 整理接口文档并制作视频');
+			assert.equal(ambiguous.kind, 'error');
+			assert.match(ambiguous.text, /文档团队/);
+			assert.match(ambiguous.text, /视频团队/);
+			assert.doesNotMatch(ambiguous.text, /确认用/);
+			assert.match((await invoke('建队 --recommend 推进工作')).text, /缺少明确的团队线索/);
+			const draft = await invoke('建队 --recommend 整理接口文档');
+			assert.match(draft.text, /匹配依据　文档/);
 			const id = /确认 (prj_[0-9A-Z]+)/.exec(draft.text)[1];
 			const aborted = AbortSignal.abort();
 			assert.equal((await invoke(`确认 ${id}`, session, aborted)).kind, 'error');
@@ -162,7 +169,7 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.equal((await invoke(`增员 ${otherId} copywriter`)).kind, 'error');
 			assert.match((await invoke('人才 copywriter')).text, /妙笔/);
 			const before = await appState();
-			const hire = await previewId(`增员 ${projectId} copywriter`);
+			const hire = await previewId('调整 给团队加一位妙笔');
 			assert.equal((await invoke(`确认 ${hire}`, { id: 's-stranger', header: { cwd: workspace } })).kind, 'error');
 			assert.deepEqual((await appState()).members, before.members);
 			const hired = await Promise.all([invoke(`确认 ${hire}`), invoke(`确认 ${hire}`)]);
@@ -175,14 +182,14 @@ test('native roster drafts keep changes in one project and preserve original tas
 			const roleChange = await previewId(`改岗位 ${projectId} mem_editor 文档协调`);
 			assert.equal((await invoke(`取消 ${roleChange}`)).kind, 'success');
 			assert.equal((await invoke(`确认 ${roleChange}`)).kind, 'error');
-			const approvedRole = await previewId(`改岗位 ${projectId} mem_editor 文档协调`);
+			const approvedRole = await previewId(`调整 ${projectId} 把校书的岗位改为文档协调`);
 			assert.equal((await invoke(`确认 ${approvedRole}`)).kind, 'success');
 			assert.equal((await appState()).members.find(({ id }) => id === 'mem_editor').role, '文档协调');
 
 			const first = await write('task.create', { title: '接口约定', ownerId: 'mem_writer', resultDefinition: '整理约定' });
 			assert.equal((await invoke(`离队 ${projectId} mem_writer`)).kind, 'error');
 			assert.equal((await invoke(`离队 ${projectId} mem_lead mem_editor`)).kind, 'error');
-			const leaveInput = `离队 ${projectId} mem_writer mem_editor`;
+			const leaveInput = `调整 让墨痕把任务交给校书后离队`;
 			const stale = await previewId(leaveInput);
 			const second = await write('task.create', { title: '文档校对', ownerId: 'mem_writer', resultDefinition: '记录校对结果' });
 			assert.match((await invoke(`确认 ${stale}`)).text, /重新生成草稿/);
@@ -199,6 +206,17 @@ test('native roster drafts keep changes in one project and preserve original tas
 			assert.equal(tasks.find(({ id }) => id === first.task.id).revision, first.task.revision + 1);
 			assert.equal(tasks.find(({ id }) => id === second.task.id).revision, second.task.revision + 1);
 			assert.equal(after.project.pmoAuto, false);
+			const grouped = await invoke('调整 把校书的岗位改为文档协调并让妙笔离队');
+			assert.equal(grouped.kind, 'error');
+			await write('member.add', { name: '校书', role: '写作' });
+			const duplicate = await invoke('调整 把校书的岗位改为文档编辑');
+			assert.equal(duplicate.kind, 'error');
+			assert.match(duplicate.text, /有多个候选/);
+			const sameWorkspace = await previewId('建队 --team docs 第二个文档项目');
+			assert.equal((await invoke(`确认 ${sameWorkspace}`)).kind, 'success');
+			const needProject = await invoke('调整 给团队加一位妙笔');
+			assert.match(needProject.text, /同一工作区有多个项目/);
+			assert.doesNotMatch(needProject.text, /确认用|另一项目/);
 		} finally {
 			await host.dispose();
 		}

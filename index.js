@@ -82,7 +82,7 @@ import { readAttachment, uploadAttachment } from './lib/host/attachment-routes.j
 import { createDiagLogger, defaultDiagDir, installDiagSink } from './lib/diaglog.js';
 import { CATALOG_PACKAGE, clearOfficialCatalog, officialStatus, syncOfficialCatalog } from './lib/domain/catalog-sync.js';
 import { AVATAR_PACKAGE, avatarFile, avatarOptions, renderAvatarSvg, startAvatarLib } from './lib/domain/avatar.js';
-import { DEFAULT_TEAM, catalogRoots, deleteTalent, deleteTeam, forkTalent, installSkill, listInstallableSkills, listTalents, listTeams, loadCatalog, readSkillText, resolveTeam, talentFromMember, talentIdFrom, uniqueTalentId, uniqueTeamId, userCatalogDir, writeTalent, writeTeam } from './lib/domain/catalog.js';
+import { DEFAULT_TEAM, catalogRoots, deleteTalent, deleteTeam, forkTalent, installSkill, listInstallableSkills, listTalents, listTeams, loadCatalog, matchTeamPresets, readSkillText, resolveTeam, talentFromMember, talentIdFrom, uniqueTalentId, uniqueTeamId, userCatalogDir, writeTalent, writeTeam } from './lib/domain/catalog.js';
 
 export const name = 'ai-team';
 
@@ -182,8 +182,7 @@ async function memberHostSkillReferences(names, ownedRoots, summaries) {
 }
 
 /** 新项目用哪个团队：新建时选的优先，其次插件设置 `teamPreset`，最后内置默认团队。 */
-function teamPresetFor(config, diag, chosen = '') {
-	const catalog = talentCatalog(diag);
+function teamPresetFor(config, diag, chosen = '', catalog = talentCatalog(diag)) {
 	if (chosen !== '') {
 		const entry = listTeams(catalog).find((team) => team.id === chosen);
 		if (entry === undefined) fail(ERRORS.INVALID_ARGUMENT, `团队不存在：${chosen}`, { status: 400 });
@@ -2590,7 +2589,20 @@ export function apply(ctx, config = {}) {
 		}
 
 		const nativeTeamCommand = sessionTeamCommand({
-			prepare: (input) => ({ ...projectInput(input), teamPreset: teamPresetFor(config, diag, input.team) }),
+			prepare(input) {
+				const project = projectInput(input);
+				if (!input.recommend) return { ...project, teamPreset: teamPresetFor(config, diag, input.team) };
+				const catalog = talentCatalog(diag);
+				const candidates = matchTeamPresets(catalog, project.goal);
+				diag.append({ ev: 'session.team.recommendation', candidates: candidates.map(({ id, terms }) => ({ id, terms })) });
+				if (candidates.length !== 1) {
+					const hint = '请用 /ai-team 建队 --team 预设ID 目标 指定团队。';
+					const summary = candidates.map(({ name, id, terms }) => `- ${name}（${id}） · ${terms.join('、')}`).join('\n');
+					fail(ERRORS.INVALID_ARGUMENT, summary ? `目标对应多个团队。${hint}\n${summary}` : `目标中缺少明确的团队线索。${hint}`);
+				}
+				const [match] = candidates;
+				return { ...project, teamPreset: teamPresetFor(config, diag, match.id, catalog), matchedTerms: match.terms };
+			},
 			create: async (id, input) => (await activateProject(id, { ...input, pmoAuto: false })).service.state.projects[id],
 			prepareRoster: createSessionRoster({
 				async runtimes() {
