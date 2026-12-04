@@ -39,7 +39,7 @@ test('host refuses a profile without danger-full-access', async () => {
 			return undefined;
 		},
 	};
-	apply(ctx);
+	apply(ctx, { diagLevel: 'off' });
 	assert.equal(routes.length, 1);
 	const server = createServer((req, res) => routes[0].handler(req, res));
 	try {
