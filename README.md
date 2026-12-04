@@ -37,42 +37,42 @@
 
 ## 最近更新
 
-- **待验收按本轮提交计时**（0.4.166）。更换负责人后，编制巡检仍按本轮提交时间计算等待时长，并据此判断是否需要补位。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **巡检连续窗口精确对账**（0.4.165）。连续采样按两次账本水位之间的新增记录统计提交、验收和退回。巡检在首次启动及采样中断后标出新的起点。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **手动调度项目也能巡检编制**（0.4.164）。打开巡检设置后，即使关闭 PMO 自动，也可按窗口观察待验收任务、验收流量和代理树槽位。采样建议留在诊断日志。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **一句目标开工**（0.4.163）。在 DSH 会话输入 `/ai-team 开工 目标`，可一起核对预设、编制、首发样稿、执行人和验收条件。确认后创建项目并派发首发任务。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
-- **会话里建卡和分派**（0.4.162）。可核对整批任务的执行人、交付标准和独立验收项，再一次确认到文渊阁。待领取的原卡也能在会话里分派。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
-- **会话一次确认多项编制调整**（0.4.161）。增员、改岗位和原任务交接可进入同一份草稿，核对整组后一次写入。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
-- **巡检验收流量**（0.4.161）。巡检在同一条记录里报告本窗口提交、通过与退回的次数，另列人工自验，方便和待验收积压、槽位余量对照。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **会话建队按目标补位**（0.4.160）。当目标明确需要的岗位能补齐预设空缺时，同一草稿会列出新增岗位和匹配依据。确认时重新核对整份编制。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
-- **会话建队人数核对**（0.4.159）。目标可用「配 6 个人」指定人数，草稿列出目标人数和预设编制，人数不一致时先提示调整预设。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
-- **实时代理树槽位**（0.4.158）。支持 `capacityOf` 的宿主会在编制巡检中报告已占用和剩余槽位，建议新增成员时可看出同时启动是否需要排队。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **DSH 0.2.3 Alpha 看板兼容**（0.4.158）。工作台沿用宿主 Web 路由的会话认证，修复已登录时看板仍加载失败的问题。感谢 [@Estelle00](https://github.com/Estelle00)，[#122](https://github.com/suifei/dsh-ai-team/issues/122)。
-- **会话建队建议与一句话调整编制**（0.4.157）。根据目标匹配团队预设并显示依据。可用一句话准备增员、改岗位或离队交接的草稿。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)。
-- **从会话调整编制**（0.4.156）。可查看同一工作区的团队，从人才库增员、修改岗位或把原任务交给接手人后离队。变更经草稿确认。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)、[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **从会话建队与分树容量**（0.4.155）。在 DSH 会话输入目标即可预览目录和岗位，确认后由现有流程创建项目。编制巡检和排队补投按项目代理树处理并发。感谢 [@buger-gif](https://github.com/buger-gif)，[#121](https://github.com/suifei/dsh-ai-team/issues/121)、[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **目录浏览和验收补位**（0.4.154）。新建或编辑项目时可使用宿主的原生对话框或浏览式选择器。桌面安装说明补齐首次初始化和退出步骤。编制巡检标明缺少合格验收人的任务、观察到的成员回合和容量来源。感谢 [@ljyzww](https://github.com/ljyzww)，[#100](https://github.com/suifei/dsh-ai-team/issues/100)。感谢 [@Arnoldnuo](https://github.com/Arnoldnuo)，[#102](https://github.com/suifei/dsh-ai-team/issues/102)。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)。
-- **看板受阻、离队交接和只读巡检**（0.4.153）。看板按当前状态显示受阻，历史依赖仍可查。离队与认领按同一顺序处理，待交接的原卡能交给继任者。普通项目可以开启只读编制巡检。感谢 [@idontlikefruit](https://github.com/idontlikefruit)，[#115](https://github.com/suifei/dsh-ai-team/issues/115)。感谢 [@buger-gif](https://github.com/buger-gif)，[#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)。
-- **派发预检和 DSH 0.2.3 兼容**（0.4.153）。PMO 在唤醒前核对依赖、在手任务和写入范围。工作台兼容新版宿主的会话鉴权。感谢 [@buger-gif](https://github.com/buger-gif)，[#120](https://github.com/suifei/dsh-ai-team/issues/120)。感谢 [@Estelle00](https://github.com/Estelle00)，[#122](https://github.com/suifei/dsh-ai-team/issues/122)。
-- **PMO 重启后续跑**（0.4.152）。恢复原会话时即提供模型路由，避免首轮因缺少模型而失败。保留原 PMO 会话、成员关系和任务。感谢 [@phm101299-ui](https://github.com/phm101299-ui)，[#112](https://github.com/suifei/dsh-ai-team/issues/112)。
-- **文渊阁直接导入技能包**（0.4.151）。「导入技能」可选 Markdown、技能文件夹、ZIP 和 `.skill`。只需安装文渊阁，即可安装完整包并在 DSH 确认可加载后加入技能列表。感谢 [@godfay-g](https://github.com/godfay-g)，[#109](https://github.com/suifei/dsh-ai-team/issues/109)。
-- **给成员装技能包**（0.4.150）。成员资料和新建人才增加已安装技能选择和完整技能包导入。感谢 [@godfay-g](https://github.com/godfay-g)，[#109](https://github.com/suifei/dsh-ai-team/issues/109)。
+- **待验收按本轮提交计时**（0.4.166）。更换负责人后，编制巡检仍按本轮提交时间计算等待时长，并据此判断是否需要补位。
+- **巡检连续窗口精确对账**（0.4.165）。连续采样按两次账本水位之间的新增记录统计提交、验收和退回。巡检在首次启动及采样中断后标出新的起点。
+- **手动调度项目也能巡检编制**（0.4.164）。打开巡检设置后，即使关闭 PMO 自动，也可按窗口观察待验收任务、验收流量和代理树槽位。采样建议留在诊断日志。
+- **一句目标开工**（0.4.163）。在 DSH 会话输入 `/ai-team 开工 目标`，可一起核对预设、编制、首发样稿、执行人和验收条件。确认后创建项目并派发首发任务。
+- **会话里建卡和分派**（0.4.162）。可核对整批任务的执行人、交付标准和独立验收项，再一次确认到文渊阁。待领取的原卡也能在会话里分派。
+- **会话一次确认多项编制调整**（0.4.161）。增员、改岗位和原任务交接可进入同一份草稿，核对整组后一次写入。
+- **巡检验收流量**（0.4.161）。巡检在同一条记录里报告本窗口提交、通过与退回的次数，另列人工自验，方便和待验收积压、槽位余量对照。
+- **会话建队按目标补位**（0.4.160）。当目标明确需要的岗位能补齐预设空缺时，同一草稿会列出新增岗位和匹配依据。确认时重新核对整份编制。
+- **会话建队人数核对**（0.4.159）。目标可用「配 6 个人」指定人数，草稿列出目标人数和预设编制，人数不一致时先提示调整预设。
+- **实时代理树槽位**（0.4.158）。支持 `capacityOf` 的宿主会在编制巡检中报告已占用和剩余槽位，建议新增成员时可看出同时启动是否需要排队。
+- **DSH 0.2.3 Alpha 看板兼容**（0.4.158）。工作台沿用宿主 Web 路由的会话认证，修复已登录时看板仍加载失败的问题。
+- **会话建队建议与一句话调整编制**（0.4.157）。根据目标匹配团队预设并显示依据。可用一句话准备增员、改岗位或离队交接的草稿。
+- **从会话调整编制**（0.4.156）。可查看同一工作区的团队，从人才库增员、修改岗位或把原任务交给接手人后离队。变更经草稿确认。
+- **从会话建队与分树容量**（0.4.155）。在 DSH 会话输入目标即可预览目录和岗位，确认后由现有流程创建项目。编制巡检和排队补投按项目代理树处理并发。
+- **目录浏览和验收补位**（0.4.154）。新建或编辑项目时可使用宿主的原生对话框或浏览式选择器。桌面安装说明补齐首次初始化和退出步骤。编制巡检标明缺少合格验收人的任务、观察到的成员回合和容量来源。
+- **看板受阻、离队交接和只读巡检**（0.4.153）。看板按当前状态显示受阻，历史依赖仍可查。离队与认领按同一顺序处理，待交接的原卡能交给继任者。普通项目可以开启只读编制巡检。
+- **派发预检和 DSH 0.2.3 兼容**（0.4.153）。PMO 在唤醒前核对依赖、在手任务和写入范围。工作台兼容新版宿主的会话鉴权。
+- **PMO 重启后续跑**（0.4.152）。恢复原会话时即提供模型路由，避免首轮因缺少模型而失败。保留原 PMO 会话、成员关系和任务。
+- **文渊阁直接导入技能包**（0.4.151）。「导入技能」可选 Markdown、技能文件夹、ZIP 和 `.skill`。只需安装文渊阁，即可安装完整包并在 DSH 确认可加载后加入技能列表。
+- **给成员装技能包**（0.4.150）。成员资料和新建人才增加已安装技能选择和完整技能包导入。
 - **会话标题栏看板入口**（0.4.149）。文渊阁管理的 PMO 和成员会话会显示文渊阁图标，点击直达所属项目的看板。运行时的轻微脉冲遵循系统的减少动态效果设置。
-- **安装指引与 503 提示**（0.4.148）。快速开始按入口使用内置 `desktop` 或 `web`。连接服务不可用时，工作台提示核对插件安装的 profile 和启动入口。感谢 [@Arnoldnuo](https://github.com/Arnoldnuo) 的反馈（[#102](https://github.com/suifei/dsh-ai-team/issues/102)）。
+- **安装指引与 503 提示**（0.4.148）。快速开始按入口使用内置 `desktop` 或 `web`。连接服务不可用时，工作台提示核对插件安装的 profile 和启动入口。
 - **蓝图试跑与项目总览**（0.4.147）。新建项目可按星门项目的团队架构实践，先用两个岗位、一份真实样本跑通交付。开启 PMO 自动后，插件按实测证据派发、确认草稿和扩编复跑。工作台显示当前阶段和下一步，项目总览可查看验收、AI 协作与原始证据。
-- **归档项目与团队管理**（0.4.146）。人员池只汇总未归档项目的成员与任务，归档任务和会话仍可查阅。侧栏新增「团队管理」，集中管理项目成员和团队预设。感谢 [@qq958691165](https://github.com/qq958691165) 的反馈（[#103](https://github.com/suifei/dsh-ai-team/issues/103)）。
-- **桌面端 503 排查**（0.4.146）。工作台按启动错误提供对应的排查提示。安装和启动方式见下方[快速开始](#快速开始)。感谢 [@Arnoldnuo](https://github.com/Arnoldnuo) 的反馈（[#102](https://github.com/suifei/dsh-ai-team/issues/102)）。
-- **PMO 决策排序**（0.4.145）：不再把「不推荐」当作加分，也不按选项字母编号偏向某个方案；结构化建议可以匹配带括注的编号。感谢 [@Lamooner](https://github.com/Lamooner) 的复现和建议（[#99](https://github.com/suifei/dsh-ai-team/issues/99)）。
-- **工作目录选择兜底**（0.4.145）：新建和编辑项目时，如果宿主没有提供此表单可用的目录选择器，可直接粘贴或输入完整路径。不改宿主配置，也不会在提交项目前注册 Workspace（感谢 [@ljyzww](https://github.com/ljyzww) 的反馈，[#100](https://github.com/suifei/dsh-ai-team/issues/100)）。
-- **输入框与 @成员**（0.4.120–0.4.123）：输入框随内容长高、可拖大；能贴图、拖文件、选附件；@ 能点名具体成员，被 @ 的成员可以直接在主对话回你；成员可一键复制。文渊阁对话框和 DSH 标准会话（「文渊阁·PMO」）是同一套实现（感谢 [@xiuchuan666](https://github.com/xiuchuan666) 的反馈与建议，#65）。
-- **人才市场**（0.4.124–0.4.129）：9 个内置团队、44 位内置人才，各自带看家技能。可以招聘、复制为可编辑、自建人才并装技能，也能把项目成员「存为人才」；新建项目时选团队，或从人才里挑人组新团队（源自 [@xiuchuan666](https://github.com/xiuchuan666) 在 #65 里的建议）。
+- **归档项目与团队管理**（0.4.146）。人员池只汇总未归档项目的成员与任务，归档任务和会话仍可查阅。侧栏新增「团队管理」，集中管理项目成员和团队预设。
+- **桌面端 503 排查**（0.4.146）。工作台按启动错误提供对应的排查提示。安装和启动方式见下方[快速开始](#快速开始)。
+- **PMO 决策排序**（0.4.145）：不再把「不推荐」当作加分，也不按选项字母编号偏向某个方案；结构化建议可以匹配带括注的编号。
+- **工作目录选择兜底**（0.4.145）：新建和编辑项目时，如果宿主没有提供此表单可用的目录选择器，可直接粘贴或输入完整路径。不改宿主配置，也不会在提交项目前注册 Workspace。
+- **输入框与 @成员**（0.4.120–0.4.123）：输入框随内容长高、可拖大；能贴图、拖文件、选附件；@ 能点名具体成员，被 @ 的成员可以直接在主对话回你；成员可一键复制。文渊阁对话框和 DSH 标准会话（「文渊阁·PMO」）是同一套实现。
+- **人才市场**（0.4.124–0.4.129）：9 个内置团队、44 位内置人才，各自带看家技能。可以招聘、复制为可编辑、自建人才并装技能，也能把项目成员「存为人才」；新建项目时选团队，或从人才里挑人组新团队。
 - **主理人只调度交付**（0.4.128）：主理人不看产出，只问负责人做全没有；内容由验收人把关。
 - **在线人才库**（0.4.130–0.4.131）：「同步在线库」从 [`@suifei/dsh-ai-team-catalog`](https://www.npmjs.com/package/@suifei/dsh-ai-team-catalog) 拉取最新的人才与团队。国内走 npmmirror 整包下载，约 1 秒同步完；逐个文件核对 sha256，失败不影响旧版本，可一键退回内置。
 - **头像**（0.4.135–0.4.136）：人才市场、团队、成员卡片都有头像，由 [`@suifei/hash-avatar`](https://www.npmjs.com/package/@suifei/hash-avatar) 在本机按名字生成。这个库**不随插件打包**：插件运行时从 npm 取最新版并缓存在本机，库更新了插件不用重发，新增的种族、画风直接出现在挑选界面里。内置人才预置了参数（默认亚洲人），自定义成员和人才可以选性别、年龄、种族（人类 / 奇幻 / 动物 / 科幻共 88 种）和画风（扁平、像素、水墨等 10 种）。
 - **PMO 会话里的收工汇报**（0.4.137）：成员收工后，「【项目】文渊阁·PMO」会话里直接显示它的收工汇报全文，开头带成员头像和名字，不经过模型。
 - **热重载后的唤醒**（0.4.138）：插件关再开（含升级）时正在跑回合的成员，暂时收不到唤醒；插件把这些唤醒暂存起来，等那个回合结束后自动补投，不再记成失败。
-- **Grok 4.7 可用**（0.4.139）：插件注册的工具参数都是标准的对象 JSON Schema，Grok 4.7 等严格校验工具定义的模型不再在第一条回复前报 HTTP 400（感谢 [@TardisBooo](https://github.com/TardisBooo)，#88）。
-- **团队扩编**（0.4.140–0.4.143）：多加不同的 AI 员工来提速，不把一个成员克隆成几份。成员超过 DSH 同时运行的上限（默认 8）时，多出的人排队，不再被判失败；开发与验收 1:1 配对，只有一位验收人时大家排队等他验；空闲的开发由 PMO 马上派活，新加的人下一分钟就有活；卡可以写写入范围，与别人正在改的文件重叠就不让认领；推进慢时，收件箱里会有加开发或加验收的建议，由你决定加不加；如果是有人停摆（比如模型报错），建议会改成先恢复他，不必加人；建议里每张卡都有自己的按钮，停摆的成员有「恢复」按钮，直接打开资料窗点「重试」（感谢 [@xiuchuan666](https://github.com/xiuchuan666) 的建议，#65）。
+- **Grok 4.7 可用**（0.4.139）：插件注册的工具参数都是标准的对象 JSON Schema，Grok 4.7 等严格校验工具定义的模型不再在第一条回复前报 HTTP 400。
+- **团队扩编**（0.4.140–0.4.143）：多加不同的 AI 员工来提速，不把一个成员克隆成几份。成员超过 DSH 同时运行的上限（默认 8）时，多出的人排队，不再被判失败；开发与验收 1:1 配对，只有一位验收人时大家排队等他验；空闲的开发由 PMO 马上派活，新加的人下一分钟就有活；卡可以写写入范围，与别人正在改的文件重叠就不让认领；推进慢时，收件箱里会有加开发或加验收的建议，由你决定加不加；如果是有人停摆（比如模型报错），建议会改成先恢复他，不必加人；建议里每张卡都有自己的按钮，停摆的成员有「恢复」按钮，直接打开资料窗点「重试」。
 - **弹窗与人员池**（0.4.132–0.4.133）：
   - 弹窗占主页面的 90%，功能按钮固定在右上角。
   - 成员资料按「资料 / 模型 / 技能 / 协作」分页签。
@@ -453,27 +453,13 @@ round-19  DeepSeek + Zhipu 双 provider
 
 一条反馈可以拆成多个可验证的议题并互相链接。需要跨版本推进的能力，在[公开路线图](https://github.com/suifei/dsh-ai-team/issues/118)记录期望结果、阶段、验收证据和关联 Issue。暂缓时写清原因与重新讨论的条件。
 
-### 致谢
-
-带来重要进展的反馈和代码，都会在这里和对应的「最近更新」条目里点名感谢。
-
-| 贡献者 | 贡献 | 带来的进展 |
-|---|---|---|
-| [@idontlikefruit](https://github.com/idontlikefruit) | 受阻状态的三组复现输入 [#115](https://github.com/suifei/dsh-ai-team/issues/115) | 统一看板徽标、读屏和分组统计的受阻判定，保留历史依赖 |
-| [@buger-gif](https://github.com/buger-gif) | 编制巡检、离队交接案例 [#116](https://github.com/suifei/dsh-ai-team/issues/116)、[#117](https://github.com/suifei/dsh-ai-team/issues/117)，派发空转记录 [#120](https://github.com/suifei/dsh-ai-team/issues/120)，会话按目标建队开工、指定人数、按目标补位、调整编制与任务分派场景 [#121](https://github.com/suifei/dsh-ai-team/issues/121) | 统一认领与离队顺序，减少派发空转。手动调度的项目可按相连的账本水位对照验收流量与代理树槽位，巡检按实际提交时间识别验收积压。在 DSH 会话按目标核对团队和首发样稿后一次确认开工，也可调整编制、交接原任务或分派已有卡片 |
-| [@Estelle00](https://github.com/Estelle00) | DSH 0.2.3 启动 503 的复现和桌面验证 [#122](https://github.com/suifei/dsh-ai-team/issues/122) | 接入新版会话鉴权接口，恢复工作台初始化，并在 Alpha 宿主验证看板登录 |
-| [@phm101299-ui](https://github.com/phm101299-ui) | PMO 冷恢复的复现、根因和桌面验证 [#112](https://github.com/suifei/dsh-ai-team/issues/112) | 让原 PMO 在宿主重启后带着模型路由继续工作，保留成员关系和任务 |
-| [@godfay-g](https://github.com/godfay-g) | 技能目录和 ZIP 的导入建议 [#109](https://github.com/suifei/dsh-ai-team/issues/109) | 成员与自定义人才可在文渊阁选择已安装的技能或导入完整技能包。0.4.151 统一新建人才的导入入口，并由文渊阁直接安装整包 |
-| [@qq958691165](https://github.com/qq958691165) | 归档项目的成员反馈、团队管理建议 [#103](https://github.com/suifei/dsh-ai-team/issues/103) | 人员池排除归档项目，侧栏集中管理项目成员与团队预设 |
-| [@Arnoldnuo](https://github.com/Arnoldnuo) | 桌面端启动 503 反馈 [#102](https://github.com/suifei/dsh-ai-team/issues/102) | 工作台提示核对 profile，快速开始说明内置 `desktop` 与 `web` 的入口和安装方式，以及桌面端首次初始化和退出步骤 |
-| [@Lamooner](https://github.com/Lamooner) | PMO 决策反馈与建议 [#99](https://github.com/suifei/dsh-ai-team/issues/99) | 避免选中「不推荐」项，移除编号偏向并补充括注编号回归 |
-| [@ljyzww](https://github.com/ljyzww) | Windows 目录选择复现及宿主能力说明 [#100](https://github.com/suifei/dsh-ai-team/issues/100) | 新建和编辑项目共用浏览式目录选择，选定后回填路径 |
-| [@xiuchuan666](https://github.com/xiuchuan666) | 反馈与建议 [#65](https://github.com/suifei/dsh-ai-team/issues/65) | 输入框长高可拖大、贴图拖文件、@ 点名成员（0.4.120–0.4.123）；人才市场与在线人才库（0.4.124–0.4.131）；团队扩编：超限排队、开发验收配对、空闲必派、写入范围、加人建议（0.4.140） |
-| [@TardisBooo](https://github.com/TardisBooo) | 代码 [#88](https://github.com/suifei/dsh-ai-team/pull/88) | 工具参数改为对象 JSON Schema，Grok 4.7 可用（0.4.139） |
-
 ---
 
 ## License
 
 MIT。  
 Bundled SkillOpt integration derives from [Microsoft SkillOpt](https://github.com/microsoft/SkillOpt) `plugins/dsh` (MIT); its license lives at `lib/vendor/skillopt/LICENSE`.
+
+## 致谢
+
+[@idontlikefruit](https://github.com/idontlikefruit)、[@buger-gif](https://github.com/buger-gif)、[@Estelle00](https://github.com/Estelle00)、[@phm101299-ui](https://github.com/phm101299-ui)、[@godfay-g](https://github.com/godfay-g)、[@qq958691165](https://github.com/qq958691165)、[@Arnoldnuo](https://github.com/Arnoldnuo)、[@Lamooner](https://github.com/Lamooner)、[@ljyzww](https://github.com/ljyzww)、[@xiuchuan666](https://github.com/xiuchuan666)、[@TardisBooo](https://github.com/TardisBooo)。
