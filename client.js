@@ -1250,6 +1250,9 @@ window.__ModuleLoader__.load({
 			.at-archived > summary:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); }
 			.at-agent { min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--dsw-radius-sm); }
 			.at-agent:hover { background: var(--dsw-alias-interactive-bg-hover); }
+			.at-agent-session { align-items: stretch; gap: 0; padding: 0; }
+			.at-agentmain { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+			.at-agentmain .at-agentname { cursor: inherit; text-decoration: none; }
 			.at-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 999px; background: var(--dsw-alias-state-idle-primary); }
 			.at-dot-running { background: var(--dsw-alias-state-business-primary); }
 			.at-dot-provisioning { background: transparent; border: 1.5px solid var(--dsw-alias-state-idle-primary); }
@@ -1290,9 +1293,8 @@ window.__ModuleLoader__.load({
 			.at-btn-small { min-height: 24px; padding: 0 8px; font-size: 11px; }
 			.at-agentconfig { min-width: 0; display: flex; gap: 4px; align-items: center; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 			.at-agentfail { flex: none; color: var(--dsw-alias-state-warn-primary); }
-			.at-agentmore, .at-agentchat { flex: 0 0 auto; width: 28px; height: 28px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 13px; cursor: pointer; }
-			.at-agentmore:hover, .at-agentchat:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-			.at-agentchat { display: inline-flex; align-items: center; justify-content: center; }
+			.at-agentmore { flex: 0 0 auto; width: 34px; padding: 0 6px 0 0; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 13px; cursor: pointer; }
+			.at-agentmore:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 			.at-teampulse { width: 100%; max-width: 760px; margin: 4px auto 10px; padding: 10px 12px; border: 1px solid var(--dsw-alias-state-business-primary); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); }
 			.at-teampulsehead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 			.at-teampulsetitle { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
@@ -2025,7 +2027,7 @@ window.__ModuleLoader__.load({
 				h(Avatar, { name: author.name ?? (human ? t('you') : '?'), human }),
 				h('div', { className: 'at-msgb' },
 					h('div', { className: 'at-msgh' },
-						// R-03 入口统一：点成员名 = 打开成员面板（与左栏/人员池一致）。
+						// 消息作者名打开成员资料，旁边的「直接对话」打开会话。
 						agent ? h('button', { className: 'at-agentname', type: 'button', onClick: () => onOpenProfile(agent), title: agent.name }, author.name ?? '—')
 							: h('b', null, author.name ?? '—'),
 						agent ? h('span', { className: 'at-role' }, agent.role) : null,
@@ -2510,41 +2512,38 @@ window.__ModuleLoader__.load({
 			h('span', { className: 'at-prowtitle' }, project.name));
 		}
 
-		function AgentRow({ t, agent, onAgent, onAgentMore, onAgentChat }) {
+		function AgentRow({ t, agent, onAgentMore, onAgentChat }) {
 			const statusText = t(AGENT_STATUS[agent.status] ?? 'agentIdle');
 			const config = agent.config ?? null;
 			const model = config?.model ? config.model : t('agentDefaultModel');
 			const context = Number.isFinite(config?.contextWindow) ? ' · ctx ' + Math.round(config.contextWindow / 1000) + 'k' : '';
 			const version = Number.isFinite(agent.configVersion) && agent.configVersion > 0 ? ' · v' + agent.configVersion : '';
 			const failure = agent.status === 'failed' ? (agent.lastFailure ?? null) : null;
-			return h('div', { className: 'at-agent', role: 'listitem' },
-				h('span', { className: 'at-dot at-dot-' + (agent.status ?? 'idle'), 'aria-hidden': 'true' }),
-				h(Avatar, { name: agent.name, size: 30 }),
-				h('div', { className: 'at-agentmeta' },
-					h('button', { className: 'at-agentname', type: 'button', onClick: () => onAgent(agent), title: agent.name }, agent.name),
-					h('div', { className: 'at-agentrole', title: agent.role ?? '' },
-						agent.role ?? '',
-						agent.qa ? h('span', { className: 'at-qabadge' }, 'QA') : null),
-					h('div', {
-						className: 'at-agentconfig',
-						title: [model + context + version, failure ? tf(t, 'agentFailure', { category: failure.category, n: failure.attempt }) : ''].filter(Boolean).join(' · '),
-					},
-						h('span', null, model + context + version),
-						failure ? h('span', { className: 'at-agentfail' }, t('agentFailureShort')) : null,
-					),
-				),
-				h('span', { className: 'at-sr' }, statusText),
+			return h('div', { className: 'at-agent at-agent-session', role: 'listitem' },
 				h('button', {
-					className: 'at-agentchat',
+					className: 'at-agentmain',
 					type: 'button',
 					'aria-label': tf(t, 'agentOpen', { name: agent.name }),
-					title: t('agentChat'),
 					onClick: () => onAgentChat(agent),
-				}, h(Ico, { name: 'reply', size: 13 })),
+				},
+					h('span', { className: 'at-dot at-dot-' + (agent.status ?? 'idle'), 'aria-hidden': 'true' }),
+					h(Avatar, { name: agent.name, size: 30 }),
+					h('span', { className: 'at-agentmeta' },
+						h('span', { className: 'at-agentname', title: agent.name }, agent.name),
+						h('span', { className: 'at-agentrole', title: agent.role ?? '' },
+							agent.role ?? '',
+							agent.qa ? h('span', { className: 'at-qabadge' }, 'QA') : null),
+						h('span', {
+							className: 'at-agentconfig',
+							title: [model + context + version, failure ? tf(t, 'agentFailure', { category: failure.category, n: failure.attempt }) : ''].filter(Boolean).join(' · '),
+						},
+							h('span', null, model + context + version),
+							failure ? h('span', { className: 'at-agentfail' }, t('agentFailureShort')) : null))),
+				h('span', { className: 'at-sr' }, statusText),
 				h('button', {
 					className: 'at-agentmore',
 					type: 'button',
-					'aria-label': tf(t, 'agentOpen', { name: agent.name }),
+					'aria-label': t('moreActions'),
 					title: t('moreActions'),
 					onClick: () => onAgentMore(agent),
 				}, '⋯'));
@@ -2787,7 +2786,7 @@ window.__ModuleLoader__.load({
 						: h(EmptyState, { t, title: t('memberNoTasks'), body: t('memberNoTasksBody'), compact: true })));
 		}
 
-		function LeftPanel({ t, data, projectId, scope, tab, inboxUnread, onBack, onInbox, onBoard, onPeople, peopleActive, onTeam, onProject, onNewProject, onAgent, onAgentMore, onAgentChat, onAddAgent, onRecruit }) {
+		function LeftPanel({ t, data, projectId, scope, tab, inboxUnread, onBack, onInbox, onBoard, onPeople, peopleActive, onTeam, onProject, onNewProject, onAgentMore, onAgentChat, onAddAgent, onRecruit }) {
 			const projects = data.projects.filter((project) => !project.archived);
 			const activeAgents = data.agents.filter((agent) => agent.status !== 'retired');
 			const talentAgents = data.agents.filter((agent) => agent.status === 'retired');
@@ -2849,7 +2848,7 @@ window.__ModuleLoader__.load({
 					h('button', { className: 'at-mini', type: 'button', 'aria-label': t('addAgent'), title: t('addAgent'), onClick: onAddAgent }, h(Ico, { name: 'plus', size: 12 })),
 				),
 				activeAgents.length
-					? h('div', { role: 'list', 'aria-label': t('agentsAria') }, activeAgents.map((agent) => h(AgentRow, { key: agent.id, t, agent, onAgent, onAgentMore, onAgentChat })))
+					? h('div', { role: 'list', 'aria-label': t('agentsAria') }, activeAgents.map((agent) => h(AgentRow, { key: agent.id, t, agent, onAgentMore, onAgentChat })))
 					: h('div', { className: 'at-colempty' }, t('emptyColumn')),
 				talentAgents.length ? h('details', { className: 'at-archived' },
 					h('summary', null, tf(t, 'talentPoolCount', { n: talentAgents.length })),
@@ -2875,7 +2874,7 @@ window.__ModuleLoader__.load({
 							projects.map((candidate) => h('option', { key: candidate.id, value: candidate.id }, candidate.name)))),
 						switching ? h('div', { className: 'at-modalmeta', role: 'status' }, t('loading')) : project ? h(React.Fragment, null,
 							h('div', { className: 'at-tcpick' }, h('button', { className: 'at-btn at-btn-small at-btn-accent', type: 'button', onClick: onAdd }, withIco('plus', t('addAgent'), 12))),
-							active.length ? h('div', { role: 'list', 'aria-label': t('agentsAria') }, active.map((agent) => h(AgentRow, { key: agent.id, t, agent, onAgent, onAgentMore: onAgent, onAgentChat: onChat }))) : h('div', { className: 'at-modalmeta' }, t('emptyColumn')),
+							active.length ? h('div', { role: 'list', 'aria-label': t('agentsAria') }, active.map((agent) => h(AgentRow, { key: agent.id, t, agent, onAgentMore: onAgent, onAgentChat: onChat }))) : h('div', { className: 'at-modalmeta' }, t('emptyColumn')),
 							retired.length ? h('details', { className: 'at-archived' },
 								h('summary', null, tf(t, 'talentPoolCount', { n: retired.length })),
 								retired.map((agent) => h('div', { key: agent.id, className: 'at-agent at-talented' },
@@ -6082,9 +6081,8 @@ window.__ModuleLoader__.load({
 				peopleActive: scope === 'people',
 				onProject: switchProject,
 				onNewProject: () => { closeMobile(); openNewProject(); },
-				onAgent: (agent) => { closeMobile(); openProfile(agent); },
 				onAgentMore: (agent) => { closeMobile(); openProfile(agent); },
-				onAgentChat: (agent) => { closeMobile(); void openAgentChat(agent); },
+				onAgentChat: openAgentChat,
 				onAddAgent: () => { closeMobile(); openAddAgent(); },
 				onRecruit: (agent) => { closeMobile(); recruit(agent); },
 			};

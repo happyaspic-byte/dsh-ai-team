@@ -234,6 +234,8 @@ test('session header keeps the board shortcut scoped to the current session', as
 test('headless render: workbench main path evaluates every component without reference errors', async () => {
 	const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
 	const bootstrap = structuredClone(BOOTSTRAP);
+	bootstrap.agents[0].sessionId = 'session-a1';
+	const openedSessions = [];
 	const React = makeReact();
 	const sandboxBox = { captured: null };
 	const sandbox = {
@@ -262,7 +264,12 @@ test('headless render: workbench main path evaluates every component without ref
 				return ok(bootstrap);
 			}
 			if (path === '/ai-team/api/projects/prj_t/commands') {
-				assert.deepEqual(JSON.parse(options.body), { type: 'project.activate', payload: { projectId: 'prj_other' } });
+				const command = JSON.parse(options.body);
+				if (command.type === 'member.activate') {
+					assert.equal(command.payload.memberId, 'a2');
+					return ok({ sessionId: 'session-a2' });
+				}
+				assert.deepEqual(command, { type: 'project.activate', payload: { projectId: 'prj_other' } });
 				return ok({});
 			}
 			if (path === '/ai-team/api/models') return ok(MODELS);
@@ -284,6 +291,7 @@ test('headless render: workbench main path evaluates every component without ref
 	let mainRender = null;
 	const ctx = {
 		effect(fn) { fn(); },
+		uiWorkspace: { openSession: (id) => openedSessions.push(id) },
 		locale: { register() {}, bind: (ns) => (key) => key === 'groupBlocked' ? 'blocked={n}' : ns + '.' + key },
 		slots: {
 			inject(name, install) { install(); },
@@ -350,6 +358,34 @@ test('headless render: workbench main path evaluates every component without ref
 		visit(tree);
 		return found;
 	};
+	const memberProfile = () => byClass(mainRender(), 'at-modal').find((node) => node.props['aria-label'] === 'agentTeam.memberProfileTitle');
+	const closeMemberProfile = (profile) => {
+		const cancel = byClass(profile, 'at-btn').find((node) => node.children.flat().some((child) => child?.children?.includes('agentTeam.cancel')));
+		assert.ok(cancel);
+		cancel.props.onClick();
+	};
+	const memberRow = byClass(tree3, 'at-agent')[0];
+	assert.equal(memberRow.props.role, 'listitem');
+	assert.equal(byClass(memberRow, 'at-agentchat').length, 0, 'the member row has no separate chat icon');
+	const [sessionButton, moreButton] = memberRow.children.filter((node) => node.type === 'button');
+	assert.equal(sessionButton.props.type, 'button');
+	assert.equal(byClass(sessionButton, 'at-agentname')[0].children[0], '青岚');
+	assert.equal(byClass(sessionButton, 'at-agentconfig').length, 1);
+	assert.equal(byClass(sessionButton, 'at-avatar').length, 1);
+	sessionButton.props.onClick();
+	assert.deepEqual(openedSessions, ['session-a1']);
+	assert.equal(byClass(mainRender(), 'at-modal').length, 0);
+	assert.equal(moreButton.props['aria-label'], 'agentTeam.moreActions');
+	moreButton.props.onClick();
+	assert.deepEqual(openedSessions, ['session-a1'], 'more actions must not open the session');
+	const profile = memberProfile();
+	assert.ok(profile, 'more actions opens the member profile');
+	closeMemberProfile(profile);
+	assert.equal(byClass(mainRender(), 'at-modal').length, 0);
+	const newSessionButton = byClass(byClass(tree3, 'at-agent')[1], 'at-agentmain')[0];
+	await newSessionButton.props.onClick();
+	assert.deepEqual(openedSessions, ['session-a1', 'session-a2'], 'a member without a session is activated and then opened');
+
 	assert.match(byClass(tree3, 'at-groupsummary')[0].children.join(''), /blocked=1\b/);
 	byClass(tree3, 'at-groupmore')[0].props.onClick();
 	const group = byClass(mainRender(), 'at-group')[0];
@@ -497,7 +533,13 @@ test('headless render: workbench main path evaluates every component without ref
 	assert.ok(teamPage, 'management page opens');
 	assert.equal(teamPage.props.project.id, 'prj_t');
 	assert.deepEqual(Array.from(teamPage.props.projects, (project) => project.id), ['prj_t', 'prj_other'], 'archived projects cannot be selected here');
-	assert.ok(find(teamPage, (node) => node.type === 'button' && node.props?.title === '青岚'), 'existing profile entry is available from the team page');
+	const teamMemberRow = byClass(teamPage, 'at-agent')[0];
+	await byClass(teamMemberRow, 'at-agentmain')[0].props.onClick();
+	assert.deepEqual(openedSessions, ['session-a1', 'session-a2', 'session-a1'], 'the team page uses the same session action');
+	byClass(teamMemberRow, 'at-agentmore')[0].props.onClick();
+	const teamProfile = memberProfile();
+	assert.ok(teamProfile, 'existing profile entry is available from the team page');
+	closeMemberProfile(teamProfile);
 	assert.equal(teamPage.props.selectedTeam.id, 'default');
 	assert.equal(button(teamPage, 'teamDelete'), null, 'built-in presets cannot be deleted');
 	teamPage.props.onSelectTeam('custom');
