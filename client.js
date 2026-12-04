@@ -307,6 +307,11 @@ window.__ModuleLoader__.load({
 			workspaceBrowseEmpty: '此目录没有子目录。',
 			workspaceBrowseTruncated: '仅显示宿主返回的部分目录。',
 			workspaceBrowseError: '未能读取目录。{message}',
+			workspaceNewFolder: '新建目录',
+			workspaceFolderName: '目录名称',
+			workspaceCreateFolder: '创建并使用',
+			workspaceCancelFolder: '取消新建',
+			workspaceCreateFolderError: '未能创建目录。{message}',
 			workspaceSave: '保存目录',
 			projectCreate: '创建项目',
 			projectCreated: '已创建项目 {name}。',
@@ -825,6 +830,11 @@ window.__ModuleLoader__.load({
 			workspaceBrowseEmpty: 'This directory has no subdirectories.',
 			workspaceBrowseTruncated: 'Only some directories were returned by the host.',
 			workspaceBrowseError: 'Could not read the directory. {message}',
+			workspaceNewFolder: 'New folder',
+			workspaceFolderName: 'Folder name',
+			workspaceCreateFolder: 'Create and use',
+			workspaceCancelFolder: 'Cancel creation',
+			workspaceCreateFolderError: 'Could not create the folder. {message}',
 			workspaceSave: 'Save directory',
 			projectCreate: 'Create project',
 			projectCreated: 'Created project {name}.',
@@ -2127,11 +2137,18 @@ window.__ModuleLoader__.load({
 			const [listing, setListing] = React.useState(null);
 			const [error, setError] = React.useState('');
 			const [loading, setLoading] = React.useState(true);
+			const [folderName, setFolderName] = React.useState(null);
+			const [folderError, setFolderError] = React.useState('');
+			const [creating, setCreating] = React.useState(false);
 			const closeButton = React.useRef(null);
+			const pendingFolder = React.useRef(null);
 			React.useEffect(() => {
 				const previous = document.activeElement;
 				closeButton.current?.focus({ preventScroll: true });
-				return () => previous?.focus?.({ preventScroll: true });
+				return () => {
+					pendingFolder.current = null;
+					previous?.focus?.({ preventScroll: true });
+				};
 			}, []);
 			React.useEffect(() => {
 				const controller = new AbortController();
@@ -2152,24 +2169,61 @@ window.__ModuleLoader__.load({
 			const browse = (path) => {
 				setLoading(true);
 				setError('');
+				setFolderName(null);
+				setFolderError('');
 				setRequest({ path });
 			};
+			const canCreate = typeof service.createDirectory === 'function' && Boolean(listing?.path) && !loading && !error;
+			const busy = loading || creating;
+			const close = () => { if (!pendingFolder.current) onClose(); };
+			const cancelFolder = () => {
+				setFolderName(null);
+				setFolderError('');
+			};
+			async function createFolder(event) {
+				event.preventDefault();
+				const name = folderName?.trim();
+				if (!canCreate || !name || pendingFolder.current) return;
+				const pending = {};
+				pendingFolder.current = pending;
+				setCreating(true);
+				setFolderError('');
+				try {
+					const path = await service.createDirectory(listing.path, name);
+					if (pendingFolder.current === pending) onPick(path);
+				} catch (cause) {
+					if (pendingFolder.current === pending) setFolderError(cause?.message ?? String(cause));
+				} finally {
+					if (pendingFolder.current === pending) {
+						pendingFolder.current = null;
+						setCreating(false);
+					}
+				}
+			}
 			const parentPath = listing?.crumbs?.at(-2)?.path;
-			return h(ModalBack, { onClose },
+			return h(ModalBack, { onClose: close },
 				h('div', { className: 'at-modal at-directory-picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('workspaceBrowseTitle') },
 					h('h2', { className: 'at-modaltitle' }, t('workspaceBrowseTitle')),
 					h('div', { className: 'at-modalactions' },
-						h('button', { ref: closeButton, className: 'at-btn', type: 'button', onClick: onClose }, t('cancel')),
-						h('button', { className: 'at-btn at-btn-primary', type: 'button', disabled: loading || !listing?.path || Boolean(error), onClick: () => onPick(listing.path) }, t('workspaceBrowseChoose'))),
+						h('button', { ref: closeButton, className: 'at-btn', type: 'button', disabled: creating, onClick: close }, t('cancel')),
+						h('button', { className: 'at-btn at-btn-primary', type: 'button', disabled: busy || !listing?.path || Boolean(error), onClick: () => onPick(listing.path) }, t('workspaceBrowseChoose'))),
 					h('div', { className: 'at-directory-nav' },
-						h('button', { className: 'at-btn', type: 'button', disabled: loading, onClick: () => browse(undefined) }, t('workspaceBrowseHome')),
-						h('button', { className: 'at-btn', type: 'button', disabled: loading || !parentPath, onClick: () => browse(parentPath) }, t('workspaceBrowseParent'))),
+						h('button', { className: 'at-btn', type: 'button', disabled: busy, onClick: () => browse(undefined) }, t('workspaceBrowseHome')),
+						h('button', { className: 'at-btn', type: 'button', disabled: busy || !parentPath, onClick: () => browse(parentPath) }, t('workspaceBrowseParent')),
+						canCreate && folderName === null ? h('button', { className: 'at-btn', type: 'button', onClick: () => setFolderName('') }, t('workspaceNewFolder')) : null),
 					listing?.path ? h('div', { className: 'at-modalmeta at-directory-path' }, listing.path) : null,
 					loading ? h('div', { className: 'at-modalmeta', role: 'status' }, t('loading')) : null,
 					error ? h('div', { className: 'at-modalerror at-directory-path', role: 'alert' }, tf(t, 'workspaceBrowseError', { message: error })) : null,
+					canCreate && folderName !== null ? h('form', { className: 'at-field', onSubmit: createFolder, 'aria-busy': creating },
+						h('label', { className: 'at-field' }, t('workspaceFolderName'),
+							h('input', { autoFocus: true, value: folderName, disabled: creating, onChange: (event) => setFolderName(event.target.value) })),
+						folderError ? h('div', { className: 'at-modalerror at-directory-path', role: 'alert' }, tf(t, 'workspaceCreateFolderError', { message: folderError })) : null,
+						h('div', { className: 'at-modalactions' },
+							h('button', { className: 'at-btn', type: 'button', disabled: creating, onClick: cancelFolder }, t('workspaceCancelFolder')),
+							h('button', { className: 'at-btn at-btn-primary', type: 'submit', disabled: creating || !folderName.trim() }, t('workspaceCreateFolder')))) : null,
 					h('div', { className: 'at-directory-list', 'aria-busy': loading },
 						(listing?.entries ?? []).map(({ name, path }) =>
-							h('button', { className: 'at-btn', key: path, title: name, type: 'button', disabled: loading, onClick: () => browse(path) }, name))),
+							h('button', { className: 'at-btn', key: path, title: name, type: 'button', disabled: busy, onClick: () => browse(path) }, name))),
 					!loading && !error && listing?.entries?.length === 0 ? h('p', { className: 'at-modalmeta' }, t('workspaceBrowseEmpty')) : null,
 					listing?.truncated ? h('p', { className: 'at-modalmeta' }, t('workspaceBrowseTruncated')) : null));
 		}
