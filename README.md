@@ -48,11 +48,13 @@
   <a href="https://github.com/Lamooner"><img src="https://avatar.onrpc.com/v1/Lamooner.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@Lamooner</a>、
   <a href="https://github.com/ljyzww"><img src="https://avatar.onrpc.com/v1/ljyzww.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@ljyzww</a>、
   <a href="https://github.com/xiuchuan666"><img src="https://avatar.onrpc.com/v1/xiuchuan666.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@xiuchuan666</a>、
-  <a href="https://github.com/TardisBooo"><img src="https://avatar.onrpc.com/v1/TardisBooo.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@TardisBooo</a>
+  <a href="https://github.com/TardisBooo"><img src="https://avatar.onrpc.com/v1/TardisBooo.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@TardisBooo</a>、
+  <a href="https://github.com/yuwanbushiwanzi"><img src="https://avatar.onrpc.com/v1/yuwanbushiwanzi.svg?size=48&amp;fp=0&amp;anim=0" width="24" height="24" alt="" align="absmiddle" />&nbsp;@yuwanbushiwanzi</a>
 </p>
 
 ## 最近更新
 
+- **项目讨论发送**（0.4.168）。`Enter` 发送，`Shift+Enter` 换行。发送按钮移到输入框左侧的工具栏，避开右下角悬浮层。
 - **点击成员行打开会话**（0.4.167）。项目侧栏和团队管理页都可直接点击成员行，右侧「⋯」打开成员资料。
 - **待验收按本轮提交计时**（0.4.166）。更换负责人后，编制巡检仍按本轮提交时间计算等待时长，并据此判断是否需要补位。
 - **巡检连续窗口精确对账**（0.4.165）。连续采样按两次账本水位之间的新增记录统计提交、验收和退回。巡检在首次启动及采样中断后标出新的起点。
