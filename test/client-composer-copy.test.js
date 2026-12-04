@@ -11,6 +11,55 @@ const fit = vm.runInNewContext(`${between('textarea-fit')}\n({ fitTextarea, reme
 const copyMemberDraft = vm.runInNewContext(`${between('member-copy')}\ncopyMemberDraft`);
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
+test('the discussion composer sends on Enter without interrupting multiline input, IME or mentions (#145)', () => {
+	const composerSource = source.slice(source.indexOf('function Composer('), source.indexOf('function QuadrantCard('));
+	const agent = { id: 'a1', name: '青岚' };
+	const writes = [];
+	let sends = 0;
+	function render(mode, mention, draft = '第一句话') {
+		const states = [mention, false];
+		const Composer = vm.runInNewContext(`${between('composer-rich')}\n${composerSource}\nComposer`, {
+			h: (type, props, ...children) => ({ type, props, children }), cx: () => 'at-box', Ico: () => null,
+			useFitTextarea() {}, React: { useRef: (current) => ({ current }), useState: () => [states.shift(), () => {}] },
+		});
+		const tree = Composer({
+			t: (key) => key, mode, draft, definition: '验收文本', agents: [agent],
+			onSend: () => { sends++; }, onMode() {}, onDraft: (text) => writes.push(text),
+		});
+		const box = tree.children[0].children[0];
+		const input = box.children.find((child) => child?.type === 'textarea');
+		const bar = box.children.find((child) => child?.props?.className === 'at-barrow');
+		assert.equal(bar.children[0].props.className, 'at-send');
+		assert.equal(bar.children.at(-1).children[0], mode === 'task' ? 'enterHint' : 'discussEnterHint');
+		return (options = {}) => {
+			let prevented = false;
+			input.props.onKeyDown({ key: 'Enter', ...options, preventDefault: () => { prevented = true; } });
+			return prevented;
+		};
+	}
+	const chat = render('discuss', null);
+	assert.equal(chat({ shiftKey: true }), false);
+	assert.equal(chat({ nativeEvent: { isComposing: true } }), false);
+	assert.equal(chat({ keyCode: 229 }), false);
+	assert.equal(sends, 0);
+	assert.equal(chat(), true);
+	assert.equal(chat({ ctrlKey: true }), true);
+	assert.equal(chat({ metaKey: true }), true);
+	assert.equal(sends, 3);
+	const mentioning = render('discuss', { start: 0, caret: 2, query: '青', index: 0 }, '@青');
+	assert.equal(mentioning({ shiftKey: true }), false);
+	assert.equal(mentioning({ nativeEvent: { isComposing: true } }), false);
+	assert.equal(mentioning(), true);
+	assert.deepEqual(writes, ['@青岚 ']);
+	assert.equal(sends, 3);
+	assert.equal(render('discuss', null, '  ')(), true);
+	assert.equal(sends, 3);
+	const task = render('task', null);
+	assert.equal(task(), false);
+	assert.equal(task({ ctrlKey: true }), true);
+	assert.equal(sends, 4);
+});
+
 /** 模拟 textarea：height=auto 时 offsetHeight 回到内容高度。 */
 const area = (contentHeight) => ({ style: {}, dataset: {}, scrollHeight: contentHeight, offsetHeight: contentHeight });
 

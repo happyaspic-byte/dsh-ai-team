@@ -54,6 +54,7 @@ window.__ModuleLoader__.load({
 			send: '发送',
 			createTask: '创建 Task',
 			enterHint: 'Ctrl/⌘ + Enter 发送',
+			discussEnterHint: 'Enter 发送 · Shift+Enter 换行',
 			thread: '任务记录',
 			closeThread: '关闭任务记录',
 			threadChat: 'Agent 会话',
@@ -570,6 +571,7 @@ window.__ModuleLoader__.load({
 			send: 'Send',
 			createTask: 'Create task',
 			enterHint: 'Ctrl/⌘ + Enter to send',
+			discussEnterHint: 'Enter to send · Shift+Enter for a new line',
 			thread: 'Task record',
 			closeThread: 'Close task record',
 			threadChat: 'Agent session',
@@ -1443,7 +1445,7 @@ window.__ModuleLoader__.load({
 			.at-mode button { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
 			.at-mode button[aria-pressed="true"] { background: var(--dsw-alias-button-ghost-active-fill); color: var(--dsw-alias-label-primary); }
 			.at-hint { min-width: 0; color: var(--dsw-alias-label-caption); font-size: 10px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-			.at-send { margin-left: auto; min-height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-inverted); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; }
+			.at-send { min-height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-inverted); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; }
 			.at-send:hover { background: var(--dsw-alias-button-primary-hover); }
 			.at-send:disabled { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-caption); cursor: not-allowed; }
 			.at-boardwrap { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 18px 16px; scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l1) transparent; }
@@ -1777,8 +1779,6 @@ window.__ModuleLoader__.load({
 			@container at-wb (max-width: 420px) {
 				.at-rh { flex-basis: 100%; }
 				.at-rhead { flex-wrap: wrap; }
-				.at-hint { display: none; }
-				.at-send { margin-left: auto; }
 			}
 			@media (prefers-reduced-motion: reduce) {
 				.at-session-board svg, .at-session-board[data-running]::after { animation: none; transition: none; }
@@ -3171,6 +3171,7 @@ window.__ModuleLoader__.load({
 							disabled,
 							placeholder: mode === 'task' ? t('taskPlaceholder') : t('composer'),
 							'aria-label': t('composerAria'),
+							'aria-describedby': 'at-composer-keyboard-hint',
 							onChange: (event) => { onDraft(event.target.value); track(event.target); },
 							onClick: (event) => track(event.currentTarget),
 							onBlur: () => setMention(null),
@@ -3179,6 +3180,9 @@ window.__ModuleLoader__.load({
 								if (files.length > 0 && discuss) { event.preventDefault(); attach(files); }
 							},
 							onKeyDown: (event) => {
+								if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
+								const modified = event.metaKey || event.ctrlKey;
+								const plainEnter = event.key === 'Enter' && !modified && !event.shiftKey && !event.altKey;
 								if (candidates.length > 0) {
 									if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 										event.preventDefault();
@@ -3186,14 +3190,14 @@ window.__ModuleLoader__.load({
 										setMention({ ...mention, index: (mention.index + step) % candidates.length });
 										return;
 									}
-									if ((event.key === 'Enter' && !event.metaKey && !event.ctrlKey) || event.key === 'Tab') {
+									if (plainEnter || event.key === 'Tab') {
 										event.preventDefault();
 										pick(candidates[mention.index] ?? candidates[0]);
 										return;
 									}
 									if (event.key === 'Escape') { event.preventDefault(); setMention(null); return; }
 								}
-								if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+								if ((modified && event.key === 'Enter') || (discuss && plainEnter)) {
 									event.preventDefault();
 									send();
 								}
@@ -3229,6 +3233,7 @@ window.__ModuleLoader__.load({
 								onChange: (event) => onQaChecklist(event.target.value),
 							}) : null) : null,
 						h('div', { className: 'at-barrow' },
+							h('button', { className: 'at-send', type: 'button', disabled: !canSend, onClick: send }, discuss ? t('send') : t('createTask')),
 							onMode ? h('div', { className: 'at-mode', role: 'group', 'aria-label': t('modeAria') },
 								h('button', { type: 'button', 'aria-pressed': mode === 'discuss', onClick: () => onMode('discuss') }, t('discuss')),
 								h('button', { type: 'button', 'aria-pressed': mode === 'task', onClick: () => onMode('task') }, t('taskMode'))) : null,
@@ -3237,8 +3242,7 @@ window.__ModuleLoader__.load({
 							mode === 'task' ? h('label', { className: 'at-qacheck' },
 								h('input', { type: 'checkbox', checked: qaRequired, onChange: (event) => onQaRequired(event.target.checked) }),
 								h('span', null, t('qaRequired'))) : null,
-							h('span', { className: 'at-hint' }, t('enterHint')),
-							h('button', { className: 'at-send', type: 'button', disabled: !canSend, onClick: send }, mode === 'task' ? t('createTask') : t('send'))))));
+							h('span', { id: 'at-composer-keyboard-hint', className: 'at-hint' }, t(discuss ? 'discussEnterHint' : 'enterHint'))))));
 		}
 
 		function QuadrantCard({ t, meta, quadrant, tasks, items, count, onItem, onViewAll }) {
