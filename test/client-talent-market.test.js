@@ -24,21 +24,21 @@ const talents = listTalents(loadCatalog());
 
 test('hiring a talent prefills the add-member draft with role, duty, personality, skills and the talent@version', () => {
 	const reviewer = talents.find((talent) => talent.id === 'code-reviewer');
-	const draft = plain(market.hireTalentDraft(reviewer, ['墨渊', '玄策']));
-	assert.deepEqual([draft.name, draft.role, draft.duty, draft.talent, draft.preset, draft.maxTokens], ['评审官', '评审', 'qa', { id: 'code-reviewer', version: '1.1.0' }, 'standard', null]);
+	const draft = plain(market.hireTalentDraft(reviewer, ['묵연', '현책']));
+	assert.deepEqual([draft.name, draft.role, draft.duty, draft.talent, draft.preset, draft.maxTokens], ['평심관', '코드 리뷰', 'qa', { id: 'code-reviewer', version: '1.1.0' }, 'standard', null]);
 	assert.equal(draft.personality, reviewer.personality);
 	// 名字已被占用时加序号；推荐模型随草稿带入。
-	const again = plain(market.hireTalentDraft({ ...reviewer, skills: ['diff-scan', ''], model: { provider: 'qwen', model: 'q-max', reasoningEffort: 'high' } }, ['评审官', '评审官2']));
-	assert.deepEqual([again.name, again.sourceName, again.skills, again.provider, again.model, again.reasoningEffort], ['评审官3', '评审官', ['diff-scan'], 'qwen', 'q-max', 'high']);
+	const again = plain(market.hireTalentDraft({ ...reviewer, skills: ['diff-scan', ''], model: { provider: 'qwen', model: 'q-max', reasoningEffort: 'high' } }, ['평심관', '평심관2']));
+	assert.deepEqual([again.name, again.sourceName, again.skills, again.provider, again.model, again.reasoningEffort], ['평심관3', '평심관', ['diff-scan'], 'qwen', 'q-max', 'high']);
 });
 
 test('the market filters by category and by a keyword over name, role, tags, description and skills', () => {
 	const ids = (list) => plain(list).map((talent) => talent.id).sort();
 	assert.equal(market.filterTalents(talents, '', '').length, talents.length);
-	const quality = ids(market.filterTalents(talents, '', '质量'));
+	const quality = ids(market.filterTalents(talents, '', '품질'));
 	assert.ok(['code-reviewer', 'qa-acceptor', 'security-auditor'].every((id) => quality.includes(id)));
-	assert.ok(quality.every((id) => talents.find((t) => t.id === id).category === '质量'));
-	assert.deepEqual(ids(market.filterTalents(talents, '架构', '')), ['architect']);
+	assert.ok(quality.every((id) => talents.find((t) => t.id === id).category === '품질'));
+	assert.deepEqual(ids(market.filterTalents(talents, '아키텍처', '')), ['architect']);
 	assert.deepEqual(ids(market.filterTalents(talents, 'ui', '')), ['ux-designer']);
 	assert.deepEqual(ids(market.filterTalents([{ id: 'x', name: 'X', skills: ['Paper-Review'] }], 'paper', '')), ['x']);
 	assert.deepEqual(plain(market.filterTalents(null, 'a', '')), []);
@@ -54,21 +54,21 @@ test('新建人才表单 → POST 体：标签按逗号/顿号/空白拆开，�
 });
 
 test('存为人才保留 DSH 引用，暂存可从成员复制的技能，单列找不到的技能', () => {
-	const init = plain(market.talentCreatorInit({ projectId: 'prj_a', memberId: 'mem_x', draft: { name: '青岚', role: '执行', duty: 'executor', tags: ['a', 'b'], personality: 'p', model: { provider: 'qwen', model: 'q', reasoningEffort: '' }, skills: [{ name: 'delivery-checklist', found: true }, { name: 'dsh-workflow', found: true, host: true }, { name: 'ghost', found: false }] } }));
-	assert.deepEqual(init.form, { name: '青岚', role: '执行', duty: 'executor', category: '', tags: 'a, b', personality: 'p', avatar: { gender: 'male', age: 'youth', race: 'asian' } });
+	const init = plain(market.talentCreatorInit({ projectId: 'prj_a', memberId: 'mem_x', draft: { name: '청람', role: '执行', duty: 'executor', tags: ['a', 'b'], personality: 'p', model: { provider: 'qwen', model: 'q', reasoningEffort: '' }, skills: [{ name: 'delivery-checklist', found: true }, { name: 'dsh-workflow', found: true, host: true }, { name: 'ghost', found: false }] } }));
+	assert.deepEqual(init.form, { name: '청람', role: '执行', duty: 'executor', category: '', tags: 'a, b', personality: 'p', avatar: { gender: 'male', age: 'youth', race: 'asian' } });
 	assert.deepEqual(init.pending, [{ name: 'delivery-checklist', kind: 'member', fromProject: 'prj_a', fromMember: 'mem_x' }, { name: 'dsh-workflow', kind: 'host' }]);
 	assert.deepEqual(init.missing, ['ghost']);
 	assert.equal(init.model.provider, 'qwen');
-	assert.equal(init.sourceName, '青岚');
+	assert.equal(init.sourceName, '청람');
 	const bare = plain(market.talentCreatorInit({ projectId: 'p', memberId: 'm', draft: { name: 'x', duty: 'boss' } }));
 	assert.deepEqual([bare.form.duty, bare.pending, bare.missing, bare.model], ['executor', [], [], null]);
 });
 
 test('DSH 技能选择按人才的个人范围或成员的项目范围查询', () => {
 	assert.equal(hostSkills.hostSkillCatalogPath(), '/ai-team/api/host-skills');
-	const member = new URL(hostSkills.hostSkillCatalogPath('project-a', 'member-青岚'), 'http://localhost');
+	const member = new URL(hostSkills.hostSkillCatalogPath('project-a', 'member-청람'), 'http://localhost');
 	assert.equal(member.pathname, '/ai-team/api/host-skills');
-	assert.deepEqual(Object.fromEntries(member.searchParams), { project: 'project-a', member: 'member-青岚' });
+	assert.deepEqual(Object.fromEntries(member.searchParams), { project: 'project-a', member: 'member-청람' });
 });
 
 test('统一导入文件入口按格式选择 Markdown 或完整技能包', () => {
@@ -101,10 +101,10 @@ test('技能包预检在读取文件前拒绝不支持的格式和超过 JSON �
 });
 
 test('组队草稿 → POST 体：只带人才 id 与改过的名字，负责人越界退回第一位；成员摘要给负责人打星', () => {
-	const body = plain(market.teamDraftToBody({ name: ' 口语组 ', description: ' 陪练 ', members: [{ talent: 'executor', name: '' }, { talent: 'executor', name: ' 青岚二号 ' }, { talent: '' }, { talent: 'qa-acceptor' }], lead: 2 }));
-	assert.deepEqual(body, { name: '口语组', description: '陪练', members: [{ talent: 'executor' }, { talent: 'executor', name: '青岚二号' }, { talent: 'qa-acceptor' }], lead: 2 });
+	const body = plain(market.teamDraftToBody({ name: ' 口语组 ', description: ' 陪练 ', members: [{ talent: 'executor', name: '' }, { talent: 'executor', name: ' 청람二号 ' }, { talent: '' }, { talent: 'qa-acceptor' }], lead: 2 }));
+	assert.deepEqual(body, { name: '口语组', description: '陪练', members: [{ talent: 'executor' }, { talent: 'executor', name: '청람二号' }, { talent: 'qa-acceptor' }], lead: 2 });
 	assert.equal(plain(market.teamDraftToBody({ name: 'x', members: [{ talent: 'a' }], lead: 5 })).lead, 0);
 	assert.deepEqual(plain(market.teamDraftToBody(null)), { name: '', description: '', members: [], lead: 0 });
-	assert.equal(market.teamMembersLine({ lead: 'mem_b', members: [{ id: 'mem_a', name: '青岚', role: '执行' }, { id: 'mem_b', name: '白砚', role: '验收' }] }), '青岚·执行、★白砚·验收');
+	assert.equal(market.teamMembersLine({ lead: 'mem_b', members: [{ id: 'mem_a', name: '청람', role: '执行' }, { id: 'mem_b', name: '백연', role: '验收' }] }), '청람·执行、★백연·验收');
 	assert.equal(market.teamMembersLine(null), '');
 });

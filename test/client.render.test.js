@@ -345,7 +345,7 @@ test('headless render: workbench main path evaluates every component without ref
 		if (typeof value === 'function') return undefined;
 		return value;
 	});
-	assert.ok(flattened.includes('Task #'), 'task cards must render');
+	assert.ok(flattened.includes('작업 #'), 'task cards must render');
 
 	const byClass = (tree, className) => {
 		const found = [];
@@ -391,7 +391,7 @@ test('headless render: workbench main path evaluates every component without ref
 	const group = byClass(mainRender(), 'at-group')[0];
 	const groupCards = byClass(group, 'at-card');
 	for (const [number, blocked, dependency] of [[3, false, 1], [4, true, 2], [5, false, 3]]) {
-		const entry = groupCards.find((card) => card.props['aria-label'].startsWith(`Task #${number}，`));
+		const entry = groupCards.find((card) => card.props['aria-label'].startsWith(`작업 #${number}, `));
 		assert.ok(entry);
 		assert.equal(/\.blocked\b/.test(entry.props['aria-label']), blocked);
 		assert.equal(byClass(entry, 'at-blocked').length, blocked ? 1 : 0);
@@ -481,8 +481,8 @@ test('headless render: workbench main path evaluates every component without ref
 	}
 	assert.ok(!inboxStrings.includes('read') && !inboxStrings.includes('done'), 'raw inbox states are not shown');
 	assert.equal(inboxStrings.filter((text) => text === 'agentTeam.inboxOpenTask').length, 2, '只有 i1、i2 用「打开 Task」，加人建议不用');
-	for (const [key, zh] of [['inboxStateRead', '已读'], ['inboxStateResolved', '已处理'], ['inboxOpenCard', '打开 #{number}'], ['inboxRecoverMember', '恢复 {name}']]) {
-		assert.ok(source.includes(`${key}: '${zh}'`), `${key} 中文为「${zh}」`);
+	for (const [key, label] of [['inboxStateRead', '읽음'], ['inboxStateResolved', '처리됨'], ['inboxOpenCard', '#{number} 열기'], ['inboxRecoverMember', '{name} 복구']]) {
+		assert.ok(source.includes(`${key}: '${label}'`), `${key} uses its Korean label`);
 	}
 
 	// 「恢复 墨渊」直接打开成员资料窗，「重试」就在窗里（用户 2026-11-20：恢复白砚要先找到资料窗才看得到「重试」）。

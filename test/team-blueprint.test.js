@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { BLUEPRINT_ROLES, blueprintFingerprint, blueprintProgress, buildTeamBlueprint, renderTeamBlueprint } from '../lib/domain/team-blueprint.js';
+import { BLUEPRINT_ROLES, allowsBlueprintAutoAnswer, blueprintFingerprint, blueprintProgress, buildTeamBlueprint, renderTeamBlueprint } from '../lib/domain/team-blueprint.js';
 import { ProjectRuntime, HUMAN_ID } from '../lib/host/project-runtime.js';
 import { planWakes } from '../lib/host/waker.js';
 import { blueprintToolDenial } from '../lib/runtime/stop-guard.js';
@@ -27,14 +27,22 @@ test('blueprint excludes unmeasured alternatives and specifies three distinct ro
 	assert.deepEqual(blueprint.roles.filter((role) => role.v1).map((role) => role.id), [lead, executor]);
 	assert.deepEqual(blueprint.roles.filter((role) => !role.v1).map((role) => role.id), [qa]);
 	const markdown = renderTeamBlueprint(blueprint);
-	assert.match(markdown, /整理客户访谈笔记.*320 分钟/);
-	assert.match(markdown, /未知.*缺少时长和频次/);
-	assert.match(markdown, /## 七天上线[\s\S]+## START HERE FIRST/);
+	assert.match(markdown, /整理客户访谈笔记.*320분/);
+	assert.match(markdown, /미확인.*소요 시간과 횟수/);
+	assert.match(markdown, /## 7일 도입 계획[\s\S]+## 오늘 시작할 일/);
 	for (const role of blueprint.roles) {
 		for (const part of ['job', 'input', 'process', 'quality', 'limits', 'tools', 'output', 'approval_gates']) {
 			assert.ok(role.prompt.includes(`<${part}>`) && role.prompt.includes(`</${part}>`));
 		}
 	}
+});
+
+test('한국어 외부 작업 요청은 시범 운영의 자동 결정 대상에서 제외한다', () => {
+	const options = ['첫 초안', '둘째 초안'];
+	const routine = { type: 'routine', title: '초안 선택', questions: [{ text: '어느 초안을 검토할까요?', options }] };
+	assert.equal(allowsBlueprintAutoAnswer(routine), true);
+	assert.equal(allowsBlueprintAutoAnswer({ ...routine, title: '고객에게 결과를 보낼까요?' }), false);
+	assert.equal(allowsBlueprintAutoAnswer({ ...routine, questions: [{ text: '다음 단계', options: ['외부 발송', '초안 보관'] }] }), false);
 });
 
 test('blueprint tool fence recognizes a child before its member session is bound', () => {

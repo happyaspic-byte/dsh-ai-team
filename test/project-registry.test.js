@@ -15,7 +15,7 @@ test('ProjectRegistry persists projects and the active project atomically', (t) 
 	registry.setActive('prj_ui');
 	const reopened = ProjectRegistry.load(root);
 	assert.equal(reopened.activeProjectId, 'prj_ui');
-	assert.deepEqual(reopened.list().map((project) => project.name), ['我的项目', 'UI']);
+	assert.deepEqual(reopened.list().map((project) => project.name), ['내 프로젝트', 'UI']);
 	const onDisk = JSON.parse(readFileSync(join(root, 'projects.json'), 'utf8'));
 	assert.equal(onDisk.activeProjectId, 'prj_ui');
 	assert.throws(() => registry.setActive('missing'), /unknown project/);

@@ -119,5 +119,5 @@ test('client wiring: both reply boxes auto-fit, the profile dialog offers duplic
 	assert.match(create, /runCommand\('member\.skill', \{ memberId, name: skill \}\)/);
 	assert.ok(create.indexOf("'member.skill'") < create.indexOf("'member.activate'"), 'skills land before activation');
 	assert.match(source, /function openAddAgent\(\) \{[\s\S]*?setMCopy\(null\);/);
-	for (const key of ['memberCopy', 'memberCopyFrom']) assert.equal(source.match(new RegExp(`\\b${key}: '`, 'g'))?.length, 2, `${key} in zh and en`);
+	for (const key of ['memberCopy', 'memberCopyFrom']) assert.equal(source.match(new RegExp(`\\b${key}: '`, 'g'))?.length, 1, `${key} in Korean`);
 });

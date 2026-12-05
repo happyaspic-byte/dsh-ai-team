@@ -1,8 +1,8 @@
 # 自媒体写作团队：从人才市场（talents/）挑人组队。teamPreset 设成 content 即用于新建的 Project。
 # 岗位规程沿用内置默认团队的主理人/执行/验收三份；领域专长在各人才里。
 
-name: 自媒体写作团队
-description: 公众号 / 博客 / 社媒：选题、文案、分发优化、编辑、核查。
+name: 콘텐츠 제작 팀
+description: 블로그와 소셜 미디어의 주제 선정, 글쓰기, 배포, 편집, 사실 확인을 담당합니다.
 lead: mem_lead
 members:
   - { talent: content-strategist, id: mem_lead }

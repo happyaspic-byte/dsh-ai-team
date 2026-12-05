@@ -19,8 +19,8 @@
 #     name / role / duty / personality   可选，覆盖人才的设定
 #     skills       可选，在人才自带技能之外追加
 
-name: 默认团队
-description: 主理人统筹，执行、验收、编程、UX、业务各一位。
+name: 기본 팀
+description: 팀장이 작업을 나누고 실행, 검수, 개발, UX, 업무 분석 담당자가 협업합니다.
 lead: mem_lead
 procedures:
   lead: ai-team-core

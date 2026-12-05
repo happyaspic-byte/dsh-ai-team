@@ -17,16 +17,17 @@ test('recognized bootstrap 503 codes offer specific next steps without raw serve
 	}
 });
 
-test('connection errors point both locales to the built-in desktop and web profiles', async () => {
-	const localeStart = source.indexOf('const zh = {');
-	const localeEnd = source.indexOf('const STATUS = {', localeStart);
-	assert.ok(localeStart >= 0 && localeEnd > localeStart);
-	const locales = runInNewContext(source.slice(localeStart, localeEnd) + '\n[zh, en]');
-	for (const locale of locales) {
-		const result = await describe({ status: 503, json: async () => ({ error: { code: 'E_TRUST_FENCE_UNAVAILABLE' } }) }, (key) => locale[key]);
-		assert.match(result.message, /desktop\b.*\bweb\b/);
-		assert.doesNotMatch(result.message, /独立|dedicated|ai-team profile/);
-	}
+test('Korean connection errors identify the desktop and web profiles', async () => {
+	const start = source.indexOf('const ko = {');
+	const end = source.indexOf('const STATUS = {', start);
+	assert.ok(start >= 0 && end > start);
+	const ko = runInNewContext(source.slice(start, end) + '\nko');
+	const result = await describe({ status: 503, json: async () => ({ error: { code: 'E_TRUST_FENCE_UNAVAILABLE' } }) }, (key) => ko[key]);
+	assert.match(result.message, /desktop\b.*\bweb\b/);
+	assert.match(result.message, /프로필/);
+	assert.equal(ko.panel, '문연각');
+	assert.equal(ko.sessionProjectBoard.replace('{project}', '예시'), '예시 보드 열기');
+	assert.match(source, /ctx\.locale\.register\(NS, \{ ko, en: ko, zh: ko \}\)/);
 });
 
 test('empty or unrecognized bootstrap 503 stays unattributed', async () => {

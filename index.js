@@ -2635,9 +2635,9 @@ export function apply(ctx, config = {}) {
 					const candidates = matchTeamPresets(catalog, project.goal);
 					diag.append({ ev: 'session.team.recommendation', candidates: candidates.map(({ id, terms }) => ({ id, terms })) });
 					if (candidates.length !== 1) {
-						const hint = `请用 /ai-team ${input.action} --team 预设ID 目标 指定团队。`;
+						const hint = `팀을 선택하세요. /ai-team ${input.action === '开工' ? '시작' : '팀생성'} --team 프리셋ID 목표`;
 						const summary = candidates.map(({ name, id, terms }) => `- ${name}（${id}） · ${terms.join('、')}`).join('\n');
-						fail(ERRORS.INVALID_ARGUMENT, summary ? `目标对应多个团队。${hint}\n${summary}` : `目标中缺少明确的团队线索。${hint}`);
+						fail(ERRORS.INVALID_ARGUMENT, summary ? `목표에 맞는 팀이 여러 개입니다. ${hint}\n${summary}` : `팀을 추천할 단서가 부족합니다. ${hint}`);
 					}
 					chosenTeam = candidates[0].id;
 					matchedTerms = candidates[0].terms;

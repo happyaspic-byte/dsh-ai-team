@@ -123,7 +123,7 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 		const people = await (await fetch(`${base}/ai-team/api/people`)).json();
 		assert.equal(people.ok, true);
 		assert.ok(Array.isArray(people.people) && people.people.length > 0);
-		const lead = people.people.find((person) => person.name === '墨渊');
+		const lead = people.people.find((person) => person.name === '묵연');
 		assert.ok(lead, 'default Lead appears in the pool');
 		assert.deepEqual(lead.projects.map((row) => row.projectId).sort(), ['prj_main'].concat([withWorkspace.body.project.id]).sort());
 		assert.ok(lead.projects.every((row) => row.activeTasks === 0));
@@ -144,11 +144,11 @@ test('workspace-less projects, activation gate and the global people pool', asyn
 			title: '归档后保留的任务', resultDefinition: '验证', ownerId: 'mem_lead',
 		} });
 		assert.equal(task.status, 200, JSON.stringify(task.body));
-		const leadBefore = (await (await fetch(`${base}/ai-team/api/people`)).json()).people.find((person) => person.name === '墨渊');
+		const leadBefore = (await (await fetch(`${base}/ai-team/api/people`)).json()).people.find((person) => person.name === '묵연');
 		assert.ok(leadBefore.activeTasks > 0);
 		const archive = await post(archivedPath, { type: 'project.archive', payload: {} });
 		assert.equal(archive.status, 200, JSON.stringify(archive.body));
-		const leadAfter = (await (await fetch(`${base}/ai-team/api/people`)).json()).people.find((person) => person.name === '墨渊');
+		const leadAfter = (await (await fetch(`${base}/ai-team/api/people`)).json()).people.find((person) => person.name === '묵연');
 		assert.deepEqual(leadAfter.projects.map((row) => row.projectId), ['prj_main']);
 		assert.equal(leadAfter.activeTasks, 0);
 		const history = await fetch(`${base}/ai-team/api/bootstrap?project=${archivedId}`);

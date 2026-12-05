@@ -51,8 +51,7 @@ test('the stream-down notice is cleared once frames flow again', () => {
 	const clearAt = source.indexOf("pushToast(t('streamUp'))");
 	assert.ok(clearAt > 0, 'recovery must clear the notice');
 	assert.ok(source.indexOf("say('')", clearAt - 400) > 0 || source.indexOf("say('')") > 0);
-	assert.match(source, /streamUp: '实时更新已恢复。'/);
-	assert.match(source, /streamUp: 'Live updates are back\.'/);
+	assert.match(source, /streamUp: '실시간 연결이 복구되었습니다\.'/);
 });
 
 test('right-hand notices are mirrored into the always-visible toast stream', () => {

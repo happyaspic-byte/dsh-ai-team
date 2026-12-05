@@ -78,7 +78,7 @@ test('the main stream panel is wired to the follower and the jump button stays o
 	assert.match(source, /className: 'at-stream', role: 'tabpanel', id: 'at-panel-main'[^)]*ref: streamRef, onScroll: onStreamScroll/);
 	assert.match(source, /\.at-streamjumpanchor \{ position: relative; height: 0; \}/);
 	assert.match(source, /\.at-streamjump \{ position: absolute;/);
-	assert.match(source, /streamUnseen: '\{count\} 条新消息'/);
+	assert.match(source, /streamUnseen: '새 메시지 \{count\}개'/);
 });
 
 test('#33 the task thread panel follows the latest entry through the same hook as the main stream', () => {

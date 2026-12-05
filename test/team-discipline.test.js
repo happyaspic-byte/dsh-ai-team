@@ -1,4 +1,4 @@
-// 团队推进纪律：不把行动挂在钟点上、不提前收兵、个性不无限膨胀。
+// 团队推进纪律：다음 점검 시각 등으로 미루지 않는다、진행할 수 있는 일이 남아 있으면 계속한다、个性不无限膨胀。
 // 正例 / 反例全部取自 il2c 实机会话（.ptc/rounds/r35，7413 条助手回复，宽规则误报已逐条排除）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -82,8 +82,8 @@ test('the discipline section reaches team sessions only: the PMO host and member
 	// 成员激活的第一个回合：账本还没记下 sessionId，靠父会话（PMO 宿主）认出；PMO 派生的临时子智能体同理。
 	assert.equal(section.text({ agent: { id: 's-new-child', session: { header: { parentSession: 's-host' } } } }), TEAM_DISCIPLINE_TEXT);
 	assert.equal(section.text({ agent: { id: 's-other-child', session: { header: { parentSession: 's-human-chat' } } } }), '');
-	assert.match(TEAM_DISCIPLINE_TEXT, /不把行动挂在钟点上/);
-	assert.match(TEAM_DISCIPLINE_TEXT, /不提前收兵/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /다음 점검 시각 등으로 미루지 않는다/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /진행할 수 있는 일이 남아 있으면 계속한다/);
 	guard.dispose();
 	assert.equal(sections.length, 0, 'dispose removes the section');
 });
@@ -205,20 +205,20 @@ test('personality is capped: evolve must rewrite, not append', async () => {
 		const reflection = planWakes(service.state, { event: { type: 'task/accepted', payload: { taskId: created.task.id }, seq: service.state.lastSeq } }, {})
 			.find((plan) => plan.reason === 'reflection_requested');
 		const prompt = describeWake(reflection, service.state);
-		assert.match(prompt, /你的个性现在 2386 字，已超过 600 字上限/);
-		assert.match(prompt, /整段重写而不是追加/);
+		assert.match(prompt, /현재 성격 설명이 2386자로 600자 제한을 넘었습니다/);
+		assert.match(prompt, /기존 내용 뒤에 덧붙이지 말고 600자 이내로 전체를 다시 쓰세요/);
 	} finally {
 		ledger.close();
 		await rm(root, { recursive: true, force: true });
 	}
 });
 
-test('the discipline section tells members that background jobs die with the turn, that PMO auto means no waiting for a go, and what plain Chinese excludes', () => {
+test('the discipline section tells members that background jobs die with the turn, that PMO auto means no waiting for a go, and how members write their Korean reports', () => {
 	// il2c 11-17：主理人起后台批后收尾「等批毕即续刀」，回合结束 34ms 后批被 teardown 杀掉；
 	// 报告里「270 开卡候 Human 令」；成员资料里「刀/席/宣/拍/腿」等代号累计数百处。
-	assert.match(TEAM_DISCIPLINE_TEXT, /后台任务活不过回合/);
-	assert.match(TEAM_DISCIPLINE_TEXT, /不要结束回合去「等批跑完」/);
-	assert.match(TEAM_DISCIPLINE_TEXT, /不等 Human 下令「开下一波」/);
-	assert.match(TEAM_DISCIPLINE_TEXT, /「刀」「席」「拍」「腿」「宣」/);
-	assert.match(TEAM_DISCIPLINE_TEXT, /个性、笔记都一样/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /턴이 끝나면 세션과 백그라운드 명령도 종료된다/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /백그라운드 실행만 남기고 턴을 끝내지 않는다/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /사용자의 재시작 지시를 기다리지 않는다/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /팀에서만 쓰는 약칭, 번호와 비유/);
+	assert.match(TEAM_DISCIPLINE_TEXT, /멤버 성격과 메모를 쉬운 한국어로/);
 });

@@ -17,11 +17,12 @@ const human = { kind: 'human', memberId: 'mem_human' };
 test('preset matching keeps positive evidence, ambiguity, and unavailable templates distinct', () => {
 	const catalog = loadCatalog();
 	assert.deepEqual(matchTeamPresets(catalog, '整理接口文档，再更新 ＲＥＡＤＭＥ'), [
-		{ id: 'docs', name: '文档团队', terms: ['文档', 'readme'] },
+		{ id: 'docs', name: '문서 팀', terms: ['文档', 'readme'] },
 	]);
 	assert.deepEqual(matchTeamPresets(catalog, '不用剪视频，整理知识库').map(({ id }) => id), ['docs']);
 	assert.deepEqual(matchTeamPresets(catalog, '写培训教材并拍视频').map(({ id }) => id).sort(), ['education', 'video']);
 	assert.deepEqual(matchTeamPresets(catalog, '推进工作'), []);
+	assert.deepEqual(matchTeamPresets(catalog, '영상 제외, 설치 문서 작성').map(({ id }) => id), ['docs']);
 	assert.deepEqual(matchTeamPresets(catalog, 'archive-readmebackup'), []);
 	const docs = catalog.teams.get('docs');
 	catalog.teams.set('docs', { ...docs, source: 'official' });
@@ -83,12 +84,12 @@ test('the bundled default team picks six talents from the market and keeps the s
 	const preset = resolveTeam(loadCatalog());
 	assert.deepEqual([preset.id, preset.source, preset.team.lead], ['default', 'bundled', 'mem_lead']);
 	assert.deepEqual(preset.team.members.map((m) => [m.id, m.name, m.role, m.duty, m.talent.id]), [
-		['mem_lead', '墨渊', '主理人', 'lead', 'pmo-lead'],
-		['mem_maker', '青岚', '执行', 'executor', 'executor'],
-		['mem_check', '白砚', '验收', 'qa', 'qa-acceptor'],
-		['mem_coder', '玄策', '编程', 'executor', 'engineer'],
-		['mem_ux', '知微', 'UX 设计', 'executor', 'ux-designer'],
-		['mem_biz', '观澜', '业务', 'executor', 'biz-analyst'],
+		['mem_lead', '묵연', '팀장', 'lead', 'pmo-lead'],
+		['mem_maker', '청람', '실행', 'executor', 'executor'],
+		['mem_check', '백연', '검수', 'qa', 'qa-acceptor'],
+		['mem_coder', '현책', '개발', 'executor', 'engineer'],
+		['mem_ux', '지미', 'UX 디자인', 'executor', 'ux-designer'],
+		['mem_biz', '관란', '업무 분석', 'executor', 'biz-analyst'],
 	]);
 	assert.ok(preset.team.members.every((m) => m.personality.length > 10 && /^\d+\.\d+\.\d+$/.test(m.talent.version)));
 	assert.match(procedureText(preset, 'lead'), /交付调度/);
@@ -199,7 +200,7 @@ test('a new Project is seeded from the chosen team: members remember team, talen
 		const dev = service.state.members.mem_dev;
 		assert.deepEqual([dev.team, dev.talent, dev.talentVersion, dev.duty, dev.skills, dev.personality], ['duo', 'dev', '1.2.0', 'executor', ['tdd'], '先写测试']);
 		const pm = service.state.members.mem_pm;
-		assert.deepEqual([pm.name, pm.role, pm.talent, pm.duty], ['阿策', '主理人', 'pmo-lead', 'lead']);
+		assert.deepEqual([pm.name, pm.role, pm.talent, pm.duty], ['阿策', '팀장', 'pmo-lead', 'lead']);
 		assert.equal(service.state.projects.prj_s.ownerMemberId, 'mem_pm');
 		// 招聘信息也进成员视图（给界面标来源与版本）。
 		const boot = service.bootstrap('prj_s');
@@ -210,7 +211,7 @@ test('a new Project is seeded from the chosen team: members remember team, talen
 
 test('an existing Project is left alone by a user team; only the bundled team back-fills missing roles', async () => {
 	await withProject(async (service, root) => {
-		await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'mem_lead', name: '墨渊', role: '主理人', kind: 'agent' } });
+		await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'mem_lead', name: '묵연', role: '主理人', kind: 'agent' } });
 		assert.deepEqual([service.state.members.mem_lead.team, service.state.members.mem_lead.talent], [null, null]);
 		await put(root, 'ai-team/catalog/user/teams/duo/team.yml', 'members:\n  - { talent: engineer }\n');
 		const custom = resolveTeam(loadCatalog({ roots: catalogRoots({ dshHome: root }) }), 'duo');
@@ -225,7 +226,7 @@ test('2d: back-fill only runs for the bundled default team on default-team proje
 	// 0.4.124 起内置团队不止 default：设置换成 science 后重启，旧逻辑（只看 source === 'bundled'）
 	// 会把启元、立验…塞进每个已有项目。
 	await withProject(async (service) => {
-		await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'mem_lead', name: '墨渊', role: '主理人', kind: 'agent' } });
+		await service.dispatch({ type: 'member.add', actor: human, payload: { id: 'mem_lead', name: '묵연', role: '主理人', kind: 'agent' } });
 		const science = resolveTeam(loadCatalog(), 'science');
 		assert.equal(science.source, 'bundled');
 		assert.deepEqual(await seedDefaultRoster(service, 'prj_s', { preset: science }), { seeded: false, members: [], renamed: [] });
@@ -242,7 +243,7 @@ test('2d: back-fill only runs for the bundled default team on default-team proje
 
 test('hiring from the market through member.add records the talent and duty; a bad duty is refused', async () => {
 	await withProject(async (service) => {
-		const { member } = await service.dispatch({ type: 'member.add', actor: human, payload: { name: '评审官', role: '评审', kind: 'agent', talent: 'code-reviewer', talentVersion: '1.0.0', duty: 'qa' } });
+		const { member } = await service.dispatch({ type: 'member.add', actor: human, payload: { name: '평심관', role: '评审', kind: 'agent', talent: 'code-reviewer', talentVersion: '1.0.0', duty: 'qa' } });
 		assert.deepEqual([service.state.members[member.id].talent, service.state.members[member.id].talentVersion, service.state.members[member.id].duty], ['code-reviewer', '1.0.0', 'qa']);
 		await assert.rejects(service.dispatch({ type: 'member.add', actor: human, payload: { name: 'X', kind: 'agent', duty: 'boss' } }), /duty must be one of/);
 	});
@@ -255,8 +256,8 @@ test('2b: uniqueTalentId never reuses a taken id; talentFromMember carries role,
 	assert.equal(uniqueTalentId(catalog, 'coach'), 'coach-3');
 	assert.equal(uniqueTalentId(catalog, 'editor'), 'editor-2');
 	assert.equal(uniqueTalentId(catalog, 'Bad Id'), '');
-	const member = { name: '青岚', role: '执行', personality: '先交付再汇报', notes: ['私人经历'], skills: ['delivery-checklist', '../etc', 'ok.v2'], config: { provider: 'qwen', model: 'q-max', reasoningEffort: 'high' } };
-	assert.deepEqual(talentFromMember(member, 'qa'), { name: '青岚', role: '执行', duty: 'qa', category: '', tags: [], personality: '先交付再汇报', model: { provider: 'qwen', model: 'q-max', reasoningEffort: 'high' }, avatar: null, skills: ['delivery-checklist', 'ok.v2'] });
+	const member = { name: '청람', role: '执行', personality: '先交付再汇报', notes: ['私人经历'], skills: ['delivery-checklist', '../etc', 'ok.v2'], config: { provider: 'qwen', model: 'q-max', reasoningEffort: 'high' } };
+	assert.deepEqual(talentFromMember(member, 'qa'), { name: '청람', role: '执行', duty: 'qa', category: '', tags: [], personality: '先交付再汇报', model: { provider: 'qwen', model: 'q-max', reasoningEffort: 'high' }, avatar: null, skills: ['delivery-checklist', 'ok.v2'] });
 	assert.equal(talentFromMember({ name: 'x' }, 'boss').duty, 'executor');
 	assert.equal(talentFromMember({ name: 'x' }, 'lead').model, null);
 });

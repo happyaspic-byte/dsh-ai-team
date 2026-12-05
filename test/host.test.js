@@ -230,14 +230,14 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		const boot = await fetch(`${base}/ai-team/api/bootstrap`);
 		assert.equal(boot.status, 200);
 		const data = await boot.json();
-		assert.equal(data.project.name, '我的项目');
+		assert.equal(data.project.name, '내 프로젝트');
 		assert.equal(data.projects.length, 1);
 		assert.equal(data.tasks.length, 0);
 		assert.equal(data.agents.length, 6);
 		assert.equal(data.members.length, 7);
-		assert.deepEqual(data.agents.map((agent) => agent.name), ['墨渊', '青岚', '白砚', '玄策', '知微', '观澜']);
-		assert.equal(data.agents.find((agent) => agent.name === '墨渊').role, '主理人');
-		assert.equal(data.agents.find((agent) => agent.name === '白砚').qa, true);
+		assert.deepEqual(data.agents.map((agent) => agent.name), ['묵연', '청람', '백연', '현책', '지미', '관란']);
+		assert.equal(data.agents.find((agent) => agent.name === '묵연').role, '팀장');
+		assert.equal(data.agents.find((agent) => agent.name === '백연').qa, true);
 		assert.equal(data.project?.owner, 'mem_lead');
 		assert.equal(data.project?.pmoAuto, true);
 		assert.equal(data.projects[0].pmoAuto, true);
@@ -250,7 +250,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 			return response.json();
 		};
 		assert.deepEqual(await sessionProject(), { projectId: null });
-		assert.deepEqual(await sessionProject('【我的项目】文渊阁·PMO'), { projectId: null });
+		assert.deepEqual(await sessionProject('【내 프로젝트】文渊阁·PMO'), { projectId: null });
 
 		// P5b：目录必须真实存在——测试用真实临时目录（假路径会被校验拒绝）。
 		const realWorkspace = await mkdtemp(join(tmpdir(), 'ai-team-ws-'));
@@ -311,7 +311,7 @@ test('host mounts the workbench routes on a real default-project ledger', async 
 		// （实机：PMO 收到「成员被停」通知后用 send_message 把成员续跑了 25 分钟）。
 		const hostSession = [...memberAgents.keys()].find((id) => id.startsWith('session-team-host'));
 		assert.equal(typeof hostSession, 'string', 'the PMO session exists');
-		const mainSessionProject = { projectId: 'prj_main', projectName: '我的项目' };
+		const mainSessionProject = { projectId: 'prj_main', projectName: '내 프로젝트' };
 		assert.deepEqual(await sessionProject(hostSession), mainSessionProject);
 		assert.deepEqual(await sessionProject(leadSession), mainSessionProject);
 		const guardSays = (name, sessionId) => toolGuards.map((guard) => guard({ name, agent: { id: sessionId }, arguments: {} })).find((verdict) => typeof verdict === 'string');

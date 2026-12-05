@@ -153,7 +153,7 @@ test('talent market 2a: create a custom talent, install a written skill and a fo
 	assert.equal(team.status, 200, JSON.stringify(team.body));
 	assert.equal(team.body.team.id, 'speaking');
 	assert.equal(team.body.team.source, 'user');
-	assert.deepEqual(team.body.team.members.map((m) => [m.id, m.name]), [['mem_executor', '青岚'], ['mem_executor_2', '青岚二号'], ['mem_qa_acceptor', '白砚']]);
+	assert.deepEqual(team.body.team.members.map((m) => [m.id, m.name]), [['mem_executor', '청람'], ['mem_executor_2', '青岚二号'], ['mem_qa_acceptor', '백연']]);
 	assert.equal(team.body.team.lead, 'mem_qa_acceptor');
 	assert.ok(existsSync(join(root, 'ai-team', 'catalog', 'user', 'teams', 'speaking', 'team.yml')));
 	assert.equal((await post('/ai-team/api/teams', { name: 'speaking', members: [{ talent: 'executor' }] })).body.team.id, 'speaking-2', '新建撞名加序号');

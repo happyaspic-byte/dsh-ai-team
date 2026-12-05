@@ -2,16 +2,16 @@
   "name": "@suifei/dsh-ai-team",
   "version": "0.4.170",
   "type": "module",
-  "description": "文渊阁 (Wenyuan Pavilion) — AI Team mode for DeepSeek Harness: concurrent projects, owned tasks, threads, inbox and an append-only team ledger",
+  "description": "문연각 한국어판 — DeepSeek Harness에서 AI 팀을 구성하고 프로젝트, 작업 배정과 검수를 관리합니다.",
   "license": "MIT",
   "author": "suifei",
-  "homepage": "https://github.com/suifei/dsh-ai-team#readme",
+  "homepage": "https://github.com/happyaspic-byte/dsh-ai-team#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/suifei/dsh-ai-team.git"
+    "url": "https://github.com/happyaspic-byte/dsh-ai-team.git"
   },
   "bugs": {
-    "url": "https://github.com/suifei/dsh-ai-team/issues"
+    "url": "https://github.com/happyaspic-byte/dsh-ai-team/issues"
   },
   "keywords": [
     "deepseek-harness",
@@ -56,6 +56,7 @@
     "talents/**/*",
     "teams/**/*",
     "README.md",
+    "README.zh-CN.md",
     "CHANGELOG.md",
     "LICENSE"
   ],

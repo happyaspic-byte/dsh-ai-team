@@ -43,6 +43,6 @@ test('client wiring: paste, drop and picker upload to the plugin endpoint; send 
 	assert.match(source, /'\/ai-team\/api\/attachments\/content\?' \+ new URLSearchParams\(\{ project: item\.projectId \?\? '', seq: String\(item\.seq\), index: String\(index\) \}\)/);
 	assert.match(source, /agents: \(data\?\.agents \?\? \[\]\)\.filter\(\(agent\) => agent\.status !== 'retired'\),\s*attachments: pendingFiles,\s*onAttach: attachFiles,\s*onRemoveAttachment: removeAttachment,/);
 	for (const key of ['attachAdd', 'attachRemove', 'attachUploading', 'attachFailed', 'attachDrop', 'attachTaskMode', 'mentionList']) {
-		assert.equal(source.match(new RegExp(`\\b${key}: '`, 'g'))?.length, 2, `${key} in zh and en`);
+		assert.equal(source.match(new RegExp(`\\b${key}: '`, 'g'))?.length, 1, `${key} in Korean`);
 	}
 });
