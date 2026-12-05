@@ -279,6 +279,22 @@ test('a session kickoff previews one verifiable sample and retries a failed proj
 			assert.deepEqual([task.id, task.ownerId, task.assigneeId, task.qaRequired], [seeded[0].payload.taskId, 'mem_lead', 'mem_writer', true]);
 			assert.match(task.resultDefinition, /一小节文档样稿/);
 			assert.deepEqual(created(), seeded);
+			const goal = '整理 "接口" 文档\n保留原文，配 80 人';
+			const jsonCommand = (options) => invoke('开工 --json ' + JSON.stringify({ goal, team: 'docs', workingDir: workspace, ...options }));
+			for (const options of [{ members: '5' }, { members: 6 }, { roster: [] }, { workingDir: root }]) {
+				assert.equal((await jsonCommand(options)).kind, 'error');
+			}
+			const jsonDraft = JSON.parse((await jsonCommand({ members: 5 })).text);
+			assert.equal(jsonDraft.goal, goal);
+			assert.equal(jsonDraft.members.length, 5);
+			assert.equal((await state()).projects.length, project.projects.length);
+			const confirmJson = () => invoke('确认 ' + jsonDraft.draftId);
+			const [first, retry] = await Promise.all([confirmJson(), confirmJson()]);
+			assert.deepEqual(first, retry);
+			const receipt = JSON.parse(first.text);
+			const persisted = await state(jsonDraft.draftId);
+			assert.deepEqual(receipt, { projectId: persisted.project.id, taskId: persisted.tasks[0].id });
+			assert.equal(persisted.tasks.length, 1);
 		} finally {
 			await host.dispose();
 		}
