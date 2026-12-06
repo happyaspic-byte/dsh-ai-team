@@ -4,35 +4,43 @@ DeepSeek Harness(DSH)에서 여러 AI 멤버에게 일을 나누고 결과를 �
 
 기준 버전은 `0.4.170`입니다. [원본 프로젝트](https://github.com/suifei/dsh-ai-team) · [중국어 원문](README.zh-CN.md) · [MIT 라이선스](LICENSE)
 
-## macOS에서 전용 웹 프로필에 설치
+## 기존 `dsh web`에 설치
 
-이 플러그인의 번들 설정은 **설치한 DSH 프로필 전체**에 `danger-full-access`와 `approval.policy: never`를 적용합니다. 멤버의 작업 디렉터리는 시작 위치이며 파일 접근을 제한하는 경계가 아닙니다. 아래 예시는 기존 `web` 프로필과 별도로 사용할 `ai-team-ko`를 만듭니다. [번들 설정](cordis.patch.yml)
+평소 사용하는 `web` 프로필에 연결하면 왼쪽 메뉴에 **문연각**이 생깁니다. 같은 프로필에 오케스트레이터도 설치했다면 **메인 세션**과 **문연각**을 한 창에서 선택할 수 있습니다.
 
-1. 한국어판을 받을 디렉터리에서 다음 명령을 실행하세요. DSH와 pnpm이 필요합니다.
+문연각을 켜면 **설치한 프로필 전체**의 기본 파일 접근 권한에 `danger-full-access`가, 실행 전 승인 정책에 `never`가 적용됩니다. `web`에 설치하면 일반 웹 세션도 이 기본값을 사용합니다. 멤버의 작업 디렉터리 밖에도 파일 접근이 허용됩니다. [번들 설정](cordis.patch.yml)
 
-   ```bash
-   git clone https://github.com/happyaspic-byte/dsh-ai-team.git
-   cd dsh-ai-team
-   pnpm install --frozen-lockfile
-   ```
+**이미 한국어판을 `~/dsh-ai-team`에 받아 두었다면** 새 터미널에서 다음 한 줄만 실행하세요. `ai-team-ko`에 설치했던 경우에도 같은 폴더를 사용합니다.
 
-2. **처음 한 번만**, 아직 사용하지 않은 프로필 이름으로 웹 템플릿을 복사하세요. `--from-default-profile`은 같은 이름의 커스텀 프로필을 다시 만들기 때문에 업데이트할 때는 이 단계를 건너뜁니다.
+```bash
+dsh plugin --profile web add "link:$HOME/dsh-ai-team"
+```
 
-   ```bash
-   dsh --profile ai-team-ko --from-default-profile web --dump-default-config > /dev/null
-   ```
+**처음 설치한다면** DSH와 pnpm이 설치된 macOS 또는 Linux에서 다음 명령을 실행하세요.
 
-3. 내려받은 폴더를 연결하고 웹 프로필을 실행하세요. 터미널에 표시된 전체 주소를 열고 왼쪽에서 **문연각**을 선택합니다.
+```bash
+git clone https://github.com/happyaspic-byte/dsh-ai-team.git ~/dsh-ai-team &&
+  (cd ~/dsh-ai-team && pnpm install --frozen-lockfile) &&
+  dsh plugin --profile web add "link:$HOME/dsh-ai-team"
+```
 
-   ```bash
-   dsh plugin --profile ai-team-ko add "link:$PWD"
-   dsh plugin --profile ai-team-ko list --depth 0
-   dsh --profile ai-team-ko --no-open --port 33271
-   ```
+설치 후 실행 중인 작업을 마치고 기존 웹 서버 터미널에서 `Ctrl+C`를 누르세요. 작업할 디렉터리에서 **`dsh web`**을 실행한 뒤 브라우저 왼쪽의 **문연각**을 여세요.
 
-Windows PowerShell에서는 2단계의 `/dev/null`을 `$null`로, 3단계의 로컬 경로를 `"link:$((Get-Location).Path)"`로 바꾸세요. 이미 사용 중인 Desktop 앱에 직접 연결하려면 플러그인 추가와 목록 명령에서 프로필을 `desktop`으로 지정한 뒤 앱을 완전히 종료하고 다시 여세요. 그 경우 위 권한 설정이 Desktop 프로필 전체에 적용됩니다.
+Windows PowerShell에서는 한국어판을 내려받은 폴더에서 `pnpm install --frozen-lockfile`과 `dsh plugin --profile web add "link:$((Get-Location).Path)"`를 실행하세요. Desktop 앱에서 쓰려면 대상 프로필을 `desktop`으로 지정하고 앱을 다시 시작하세요.
 
-`@suifei/dsh-ai-team`은 DSH가 플러그인을 찾는 데 쓰는 원래 패키지 이름입니다. npm에서 이 이름으로 설치하면 원본을 받습니다. 한국어판은 위의 로컬 경로로 설치하세요. 업데이트할 때는 연결한 폴더에서 `git pull --ff-only`, `pnpm install --frozen-lockfile`를 실행한 뒤 DSH를 다시 시작하세요.
+`@suifei/dsh-ai-team`은 DSH가 플러그인을 찾는 데 쓰는 패키지 이름입니다. npm에서 이 이름으로 설치하면 원본을 받습니다. 한국어판은 위 로컬 경로로 연결하고 폴더를 같은 위치에 두세요. 업데이트할 때는 연결한 폴더에서 `git pull --ff-only`와 `pnpm install --frozen-lockfile`을 실행한 뒤 DSH를 다시 시작하세요.
+
+### macOS에서 전용 웹 프로필에 설치
+
+기존 `web`의 권한 설정을 유지하고 싶은 경우에 선택하세요. 다음 예시는 `~/dsh-ai-team`에 준비한 소스를 사용하며, `ai-team-ko`가 없을 때만 프로필을 생성합니다. 문연각의 프로젝트와 작업 기록은 프로필별로 관리됩니다.
+
+```bash
+if [[ ! -d "${DSH_HOME:-$HOME/.dsh}/profiles/ai-team-ko" ]]; then
+  dsh --profile ai-team-ko --from-default-profile web --dump-default-config > /dev/null
+fi
+dsh plugin --profile ai-team-ko add "link:$HOME/dsh-ai-team"
+dsh --profile ai-team-ko --port 33271
+```
 
 ## 첫 프로젝트 만들기
 
@@ -90,6 +98,6 @@ DSH 세션을 프로젝트 디렉터리에서 열고 입력하세요. **팀생�
 | 팀 관리 | 팀 프리셋과 영입할 인재, 멤버별 모델·스킬·작업량 |
 | 인계 문서 | 사용자 지시와 작업 내역을 시간순으로 정리해 프로젝트의 `docs/`에 저장 |
 
-**503이 뜨면** `dsh plugin --profile ai-team-ko list --depth 0`에서 패키지를 확인하고 같은 프로필의 웹 서버를 다시 시작하세요. 모델 목록이 비면 해당 프로필의 DSH 설정에서 제공자와 모델을 등록하세요. 작업 화면의 언어와 DSH 자체 메뉴의 언어는 독립적으로 적용됩니다.
+**`dsh web`에서 문연각이 보이지 않거나 503이 뜨면** `dsh plugin --profile web list --depth 0`에서 `@suifei/dsh-ai-team`이 표시되는지 확인하세요. 목록에 없으면 위의 연결 명령을 실행하고, 있으면 기존 웹 서버를 재시작하세요. 전용 프로필을 사용하는 경우에는 명령의 `web`을 그 프로필 이름으로 바꾸세요. 모델 목록이 비면 해당 프로필의 DSH 설정에서 제공자와 모델을 등록하세요.
 
-내장 팀과 인재는 각각 `teams/`, `talents/`에 있습니다. 온라인 카탈로그 동기화를 누르면 원본 프로젝트에서 배포한 최신 인재·팀 정의를 받아 일부 설명이 원어로 표시될 수 있습니다. **내장 목록 사용**을 선택하면 포크에 포함된 목록으로 돌아갑니다. 원본 변경 이력, 전문 스킬의 세부 지침, 일부 진단 메시지는 원어를 사용합니다.
+작업 화면의 언어와 DSH 자체 메뉴의 언어는 독립적으로 적용됩니다. 내장 팀과 인재는 각각 `teams/`, `talents/`에 있습니다. 온라인 카탈로그 동기화를 누르면 원본 프로젝트에서 배포한 최신 인재·팀 정의를 받아 일부 설명이 원어로 표시될 수 있습니다. **내장 목록 사용**을 선택하면 포크에 포함된 목록으로 돌아갑니다. 원본 변경 이력, 전문 스킬의 세부 지침, 일부 진단 메시지는 원어를 사용합니다.
